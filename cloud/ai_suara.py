@@ -7,7 +7,9 @@ Pemicu murah tetap berjalan di server, dan pemeriksa hanya dipanggil saat ada pe
 3. Bunyi keras mendadak (>= 15 dB di atas median kebisingan 10 detik terakhir, selama >= 0,3 detik) -> 2 detik kemudian pemeriksa mendengar 5 detik terakhir
    (+ gambar). Tertawa, sorak, dan suara benda dijawab "bukan" oleh pemeriksa dan tidak diumumkan.
 4. Percakapan biasa: tiap 15 detik (bila ada >= 4 kata baru) TEKS 30 detik terakhir dibaca model murah untuk ejekan, ancaman, dan
-   pengucilan yang tidak memakai kata terdaftar. Yang dicurigai dikonfirmasi dengan mendengar suaranya.
+   pengucilan yang tidak memakai kata terdaftar. Ucapan yang berciri bullying (isyarat_kalimat.py) dibaca saat itu juga, paling sering
+   tiap 5 detik. Yang dicurigai dikonfirmasi dengan mendengar suaranya: 10 detik UCAPAN terakhir sampai ucapan yang memicu, bukan 10
+   detik waktu terakhir, sebab saat teksnya selesai dinilai ejekannya bisa sudah lewat. Teks yang sudah diumumkan tidak dinilai lagi.
 Pemicu 2-4 hanya pada mode pemeriksa "penuh" (diatur superadmin per akun). Semua hanya untuk akun yang menyalakan pemeriksa (butuh Simpan klip).
 
 Yang dikirim ke pemeriksa: potongan suara asli (WAV 16 kHz, paling lama 10 detik), teks pengenal, dan gambar kamera dengan kepala dipikselkan.
@@ -34,6 +36,7 @@ from sahabat.words import tokens
 
 from .ai_penentu import isi_gambar
 from .ai_router import Balasan, Router, SemuaGagal
+from .isyarat_kalimat import ada_isyarat
 from .kata_cloud import salinan_petunjuk
 
 RATE = 16000
@@ -49,6 +52,7 @@ AMBANG_UMUM = 0.6           # temuan pemeriksa sendiri (tanpa kata terdaftar) di
 AMBANG_TEKS_SAJA = 0.75     # temuan dari teks saja (Pemeriksa tidak bisa mendengar) harus lebih yakin
 KONTEKS_S = 30.0
 JEDA_TEKS_S = 15.0
+JEDA_ISYARAT_S = 5.0        # ucapan berciri bullying dibaca saat itu juga, tetapi tidak lebih sering dari ini
 MIN_KATA_TEKS = 4
 JEDA_UMUM_S = 20.0          # satu jenis peringatan dari pemeriksa paling banyak sekali per 20 detik per sumber suara
 PENYANGGA_S = 12.0
@@ -196,6 +200,9 @@ class PendengarAI:
         self._keras_terakhir = float("-inf")
         self._teks_terakhir = clock()
         self._kata_baru = 0
+        self._ucapan: deque[tuple[float, np.ndarray]] = deque()          # ucapan yang dikenali dalam 30 detik terakhir
+        self._isyarat: np.ndarray | None = None           # suara ucapan berisyarat yang belum dinilai
+        self._teks_sejak = float("-inf")                  # teks sebelum ini sudah diumumkan
         self._umum_terakhir: dict[str, float] = {}
 
     # ---------------------------------------------------------------- keadaan
@@ -211,12 +218,12 @@ class PendengarAI:
         except Exception:
             return "catat"
 
-    def _konteks_teks(self, tambahan: str = "") -> str:
+    def _konteks_teks(self, tambahan: str = "", sejak: float = float("-inf")) -> str:
         sekarang = self._clock()
         with self._kunci:
             while self._konteks and self._konteks[0][0] < sekarang - KONTEKS_S:
                 self._konteks.popleft()
-            bagian = [t for _, t in self._konteks]
+            bagian = [t for waktu, t in self._konteks if waktu > sejak]
         if tambahan:
             bagian.append(tambahan)
         return " ".join(bagian)[-MAKS_KONTEKS_HURUF:]
@@ -237,6 +244,8 @@ class PendengarAI:
         if self._keras.masuk(blok) and sekarang - self._keras_terakhir >= JEDA_KERAS_S:
             self._keras_terakhir = sekarang
             self._keras_tunda = sekarang + TUNDA_KERAS_S
+        if self._isyarat is not None:                       # pembicara diam sesudah ucapan berisyarat: tetap dinilai
+            self._teks_bila_waktunya(sekarang)
         if self._keras_tunda is not None and sekarang >= self._keras_tunda:
             self._keras_tunda = None
             if self._boleh() and self._mode_ini() == "penuh" and not self._dalam_jeda("suara_darurat"):
@@ -268,6 +277,9 @@ class PendengarAI:
         sekarang = self._clock()
         with self._kunci:
             self._konteks.append((sekarang, teks))
+            self._ucapan.append((sekarang, np.asarray(pcm, dtype=np.int16)))
+            while self._ucapan[0][0] < sekarang - KONTEKS_S:
+                self._ucapan.popleft()
         if verdict.matches or not self._boleh() or self._mode_ini() != "penuh":
             return
         kata = tokens(teks)
@@ -279,9 +291,26 @@ class PendengarAI:
                 self._jalankan(lambda: self._nilai_dengar("suara_darurat", klip, dengan_gambar=True), 3)
             return
         self._kata_baru += len(kata)
-        if sekarang - self._teks_terakhir >= JEDA_TEKS_S and self._kata_baru >= MIN_KATA_TEKS:
-            self._teks_terakhir, self._kata_baru = sekarang, 0
-            self._jalankan(self._nilai_teks, 1)
+        if ada_isyarat(kata):
+            self._isyarat = self._klip_ucapan()
+        self._teks_bila_waktunya(sekarang)
+
+    def _klip_ucapan(self) -> np.ndarray:
+        with self._kunci:
+            bagian = [u for _, u in self._ucapan]
+        return np.concatenate(bagian)[-int(KLIP_MAKS_S * RATE):] if bagian else np.zeros(0, dtype=np.int16)
+
+    def _teks_bila_waktunya(self, sekarang: float) -> None:
+        """Dipanggil dari utas pengenal (tiap ucapan) dan utas mikrofon (tiap blok): satu isyarat hanya dinilai sekali."""
+        klip = self._klip_ucapan()
+        with self._kunci:
+            sejak = sekarang - self._teks_terakhir
+            if self._isyarat is not None and sejak >= JEDA_ISYARAT_S:
+                klip = self._isyarat
+            elif self._isyarat is not None or sejak < JEDA_TEKS_S or self._kata_baru < MIN_KATA_TEKS:
+                return
+            self._teks_terakhir, self._kata_baru, self._isyarat = sekarang, 0, None
+        self._jalankan(lambda: self._nilai_teks(klip, sekarang), 1)
 
     # ---------------------------------------------------------------- penilaian
     def _kuota_ada(self) -> bool:
@@ -347,8 +376,8 @@ class PendengarAI:
         ambang = AMBANG_UMUM if tingkat[-1]["tingkat"] == "suara" else AMBANG_TEKS_SAJA
         self._putuskan(kejadian, yakin, terlihat, alasan, ambang, kam, pemicu, tingkat)
 
-    def _nilai_teks(self) -> None:
-        konteks = self._konteks_teks()
+    def _nilai_teks(self, klip: np.ndarray, t: float) -> None:
+        konteks = self._konteks_teks(sejak=self._teks_sejak)
         if not konteks:
             return
         b = self._panggil(self._isi(PROMPT_TEKS.format(sumber=self.sumber, konteks=konteks.replace('"', "'")), None, []),
@@ -359,7 +388,6 @@ class PendengarAI:
         tingkat = [self._ringkas(b, kejadian, yakin, "teks")]
         ambang = AMBANG_TEKS_SAJA
         curiga = kejadian in KATEGORI_VERBAL + ("minta_tolong",) and yakin >= AMBANG_UMUM
-        klip = self._klip(KLIP_MAKS_S) if curiga else np.zeros(0, dtype=np.int16)
         if curiga and klip.size and self._router.bisa_mendengar:
             prompt = PROMPT_DENGAR.format(sumber=self.sumber, detik=max(1, round(len(klip) / RATE)), pemicu=PEMICU_TEKS["suara_teks"],
                                           konteks=konteks.replace('"', "'"), gambar="Tidak ada gambar kamera; isi \"terlihat\" dengan "
@@ -370,17 +398,19 @@ class PendengarAI:
                 tingkat.append(self._ringkas(b2, kejadian, yakin, "suara"))
                 ambang = AMBANG_UMUM
         self._simpan("suara_teks", "bukan", kejadian, yakin, alasan, tingkat, konteks)
-        self._putuskan(kejadian, yakin, terlihat, alasan, ambang, None, "suara_teks", tingkat)
+        if self._putuskan(kejadian, yakin, terlihat, alasan, ambang, None, "suara_teks", tingkat):
+            self._teks_sejak = t
 
-    def _putuskan(self, kejadian, yakin, terlihat, alasan, ambang, kam, pemicu, tingkat) -> None:
+    def _putuskan(self, kejadian, yakin, terlihat, alasan, ambang, kam, pemicu, tingkat) -> bool:
+        """True bila diumumkan."""
         if kejadian in KATEGORI_VERBAL:
             jenis, teks = "kata_kasar", "BULLYING VERBAL: " + LABEL[kejadian]
         elif kejadian in KATEGORI_DARURAT:
             jenis, teks = "suara_darurat", "SUARA DARURAT: " + LABEL[kejadian]
         else:
-            return
+            return False
         if yakin < ambang or self._dalam_jeda(jenis):
-            return
+            return False
         self._umum_terakhir[jenis] = self._clock()
         if self._umumkan is not None:
             try:
@@ -393,6 +423,7 @@ class PendengarAI:
                            "model": f"{tingkat[-1]['penyedia']}/{tingkat[-1]['model']}", "pemicu": "suara"})
             except Exception:
                 pass
+        return True
 
     @staticmethod
     def _catatan(kejadian: str, yakin: float, alasan: str) -> str:

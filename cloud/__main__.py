@@ -80,7 +80,7 @@ def bangun(env=None):
             app.state.belajar.mulai()
         from .wajah import dari_env as wajah_dari_env      # pengenalan wajah (YuNet + SFace di CPU); mati rapi bila berkas model tidak ada
         app.state.wajah = wajah_dari_env(toko, db.parent, env)
-        pasang_kamera(app, toko, db.parent, kapasitas=Kapasitas(int(env.get("SAHABAT_CLOUD_MAKS_KAMERA", "16")),
+        pasang_kamera(app, toko, db.parent, kapasitas=Kapasitas(int(env.get("SAHABAT_CLOUD_MAKS_KAMERA", "6")),
                                                                 int(env.get("SAHABAT_CLOUD_MAKS_PER_SEKOLAH", "6"))))
         if env.get("SAHABAT_PANASKAN_POSE", "1") == "1":          # model pose disiapkan di latar: kamera pertama tidak menunggu ±20 dtk
             pemroses.CADANGAN_POSE.isi()
@@ -88,8 +88,10 @@ def bangun(env=None):
         pasang_riwayat(app, toko, app.state.registri)
         if env.get("SAHABAT_CLOUD_SUARA") == "1":               # peringatan kata kasar dari mikrofon browser (Whisper di server)
             from .suara import pasang_suara
+            from .suara_groq import dari_env as groq_dari_env
             pasang_suara(app, toko, kapasitas=kapasitas_suara_dari_env(env),
-                         kapasitas_cctv=Kapasitas(int(env.get("SAHABAT_CLOUD_MAKS_AUDIO_CCTV", "4")), 2))       # audio kamera CCTV
+                         kapasitas_cctv=Kapasitas(int(env.get("SAHABAT_CLOUD_MAKS_AUDIO_CCTV", "4")), 2),        # audio kamera CCTV
+                         groq=groq_dari_env(env))                # pengenal kedua di Groq (bawaan mati)
     return app
 
 

@@ -29,12 +29,14 @@ from sahabat.words import load_words
 from .kata_cloud import KonfirmasiKata
 from .pemroses import KODE_BELUM_MASUK, KODE_DITOLAK, KODE_PENUH, Kapasitas, _origin_sah
 from .store import Toko
+from .suara_groq import Groq, PengenalGroq
 
 BLOK = 1600                          # 0,1 detik pada 16 kHz
 MAKS_PESAN_BYTE = 64 * 1024
 IDLE_SUARA_S = 15.0                  # browser mengirim suara 10x per detik; sesi yang senyap selama ini dianggap putus dan tempatnya dibebaskan
 TOKEN_TUNGGU_S = 10.0
 PERIKSA_S = 0.2
+ANTREAN_UCAPAN = 4                   # Whisper digilir antar mikrofon: ucapan berikutnya menunggu, tidak langsung dibuang
 
 
 class MikBrowser:
@@ -129,6 +131,9 @@ LANTAI_SINYAL = 1e-4
 LANTAI_UCAPAN = 0.002                # puncak (persentil-99) di bawah ini = derau/hening: tidak dikenali sama sekali
 AMBANG_VAD = 0.4                    # penyaring suara internal Whisper: bawaan 0,5 membuang ucapan pelan; 0,25 menambah salah-alarm (diukur)
 LEBAR_BEAM = 3
+# PERNAH DICOBA DAN DIBUANG (27 Desember 2026): membersihkan bising (highpass 100 Hz + afftdn) sebelum Whisper. Pada 71 potongan obrolan
+# peringatan keliru turun 16 -> 8, tetapi pada 120 potongan lain naik 23 -> 28; pada 42 umpatan 20 -> 24-25, dan pada suara yang sudah
+# diredam browser kalimat biasa lebih sering salah dituduh (6 -> 10 dari 22). Jangan dipasang tanpa bukti dari rekaman CCTV sekolah.
 
 
 def normalkan(audio: np.ndarray) -> np.ndarray:
@@ -138,6 +143,13 @@ def normalkan(audio: np.ndarray) -> np.ndarray:
     if puncak < LANTAI_SINYAL:
         return audio
     return np.clip(audio * min(MAKS_PENGUATAN, TARGET_PUNCAK / puncak), -1.0, 1.0).astype(np.float32)
+
+
+def siapkan_kirim(audio: np.ndarray) -> np.ndarray | None:
+    """Ucapan yang siap dikirim ke pengenal di luar server; None bila terlalu pelan untuk berisi ucapan."""
+    if np.size(audio) == 0 or float(np.percentile(np.abs(audio), 99)) < LANTAI_UCAPAN:
+        return None
+    return normalkan(audio)
 
 
 def whisper_nyata(nama: str | None = None):
@@ -202,7 +214,7 @@ class AudioKamera:
 
 def pasang_suara(app: FastAPI, toko: Toko, buat_pengenal: Callable[[], object] = whisper_nyata,
                  kapasitas: Kapasitas | None = None, words_path: Path = WORDS_PATH,
-                 kapasitas_cctv: Kapasitas | None = None) -> Kapasitas:
+                 kapasitas_cctv: Kapasitas | None = None, groq: Groq | None = None) -> Kapasitas:
     kapasitas = kapasitas or Kapasitas(maks_total=4, maks_sekolah=2)
     kapasitas_cctv = kapasitas_cctv or Kapasitas(maks_total=4, maks_sekolah=2)
     pengenal = PengenalBersama(buat_pengenal)
@@ -217,14 +229,24 @@ def pasang_suara(app: FastAPI, toko: Toko, buat_pengenal: Callable[[], object] =
         ai = getattr(app.state, "ai_cloud", None)
         bahasa = toko.bahasa(sekolah_id) if sekolah_id else "id"            # bahasa ucapan dan daftar kata kasar mengikuti bahasa sekolah
         daftar = words_path if bahasa == "id" else words_path.with_name(f"kata-kasar-{bahasa}.txt")
+
+        def buat() -> object:
+            """Whisper di server; bila Groq dipasang, ucapan ikut didengar Groq selama admin sekolah menyalakan AI."""
+            lokal = pengenal.pastikan()
+            if groq is None or not sekolah_id:
+                return lokal
+            return PengenalGroq(lokal, groq, load_words(daftar, bahasa), lambda: bool(toko.sekolah(sekolah_id)["ai_aktif"]), siapkan_kirim, cfg)
+
         if ai is None or not hasattr(ai, "pendengar"):
-            return Listener(cfg, daftar, pengenal.pastikan, sumber.buka, konfirmasi=KonfirmasiKata(ai, sekolah_id), language=bahasa)
+            return Listener(cfg, daftar, buat, sumber.buka, konfirmasi=KonfirmasiKata(ai, sekolah_id), language=bahasa,
+                            antrean=ANTREAN_UCAPAN)
         wadah: list[Listener] = []
         cari_kamera = getattr(app.state, "kamera_suara", None)
         p = ai.pendengar(sekolah_id, nama, kunci,
                          umumkan=lambda teks, note="", jenis="kata_kasar": bool(wadah) and wadah[0].umumkan(teks, note, jenis),
                          kamera=(lambda: cari_kamera(sekolah_id, kunci)) if cari_kamera is not None else None)
-        listener = Listener(cfg, daftar, pengenal.pastikan, sumber.buka, konfirmasi=p.konfirmasi, pendengar=p.dengar, language=bahasa)
+        listener = Listener(cfg, daftar, buat, sumber.buka, konfirmasi=p.konfirmasi, pendengar=p.dengar, language=bahasa,
+                            antrean=ANTREAN_UCAPAN)
         listener.tambah_penyadap(p.penyadap)
         wadah.append(listener)
         return listener

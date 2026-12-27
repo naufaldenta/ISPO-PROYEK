@@ -131,13 +131,13 @@ def test_ordinary_talk_is_read_by_the_ai_every_fifteen_seconds_and_a_threat_is_c
                                        DENGAR: {"kejadian": "ancaman", "keyakinan": 0.85, "alasan": "nada mengancam"}})
     for i in range(12):                                         # 12 detik suara masuk ke penyangga
         p.penyadap(ucapan(0.1)); jam.t += 0.1
-    p.dengar(ucapan(), bersih("awas kamu nanti pulang sekolah"))
+    p.dengar(ucapan(), bersih("kamu tahu sendiri nanti gimana"))
     assert palsu.panggilan == []                                # belum 15 detik sejak penilaian terakhir
     for i in range(150):                                        # 15 detik berikutnya: penyangga terus terisi
         p.penyadap(ucapan(0.1)); jam.t += 0.1
-    p.dengar(ucapan(), bersih("aku tunggu di gerbang"))
+    p.dengar(ucapan(), bersih("lihat saja sehabis jam terakhir"))
     assert [x["model"] for x in palsu.panggilan] == ["haiku", "gemini-dengar"] and palsu.panggilan[0]["audio"] == 0
-    assert "awas kamu nanti pulang sekolah" in palsu.panggilan[0]["teks"]
+    assert "kamu tahu sendiri nanti gimana" in palsu.panggilan[0]["teks"]
     assert umum == [("BULLYING VERBAL: ancaman", "Pemeriksa: ancaman (0.8) · nada mengancam", "kata_kasar")]
     assert catat[-1]["pemicu"] == "suara_teks" and catat[-1]["ai"] == "ancaman" and len(catat[-1]["tingkat"]) == 2
 

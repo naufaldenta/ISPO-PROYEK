@@ -57,7 +57,8 @@ class Listener:
                  clip_dir: Path | None = None, on_toggle: Callable[[bool], None] | None = None,
                  clock: Callable[[], float] = time.monotonic, wall: Callable[[], float] = time.time,
                  retry_s: float = 2.0, konfirmasi: Callable[[np.ndarray, Verdict], Verdict] | None = None,
-                 pendengar: Callable[[np.ndarray, Verdict], None] | None = None, language: str = "id") -> None:
+                 pendengar: Callable[[np.ndarray, Verdict], None] | None = None, language: str = "id",
+                 antrean: int = 1) -> None:
         self.cfg = cfg
         self.language = language if language in BAHASA_KATA else "id"       # bahasa ucapan dan daftar kata kasar (id, en, zh, th)
         self._konfirmasi = konfirmasi          # pemeriksa kedua atas ucapan yang memuat kata kasar; None = langsung diumumkan
@@ -86,7 +87,7 @@ class Listener:
         self._notice = ""
         self._notice_t = float("-inf")
         self._notice_seq = 0
-        self._waiting: deque[tuple[int, np.ndarray]] = deque(maxlen=1)
+        self._waiting: deque[tuple[int, np.ndarray]] = deque(maxlen=antrean)   # penuh = ucapan terlama dibuang
         self._wake = threading.Event()
         self._stop = threading.Event()
         self._threads: list[threading.Thread] = []
@@ -349,7 +350,7 @@ class Listener:
             self._wake.clear()
             while not self._stop.is_set():
                 try:
-                    version, utterance = self._waiting.pop()
+                    version, utterance = self._waiting.popleft()
                 except IndexError:
                     break
                 with self._lock:

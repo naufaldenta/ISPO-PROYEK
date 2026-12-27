@@ -261,6 +261,38 @@ def test_slow_recognizer_keeps_at_most_one_utterance_waiting(words):         # R
     assert 1 <= rec.calls <= 7                                      # tidak semua ucapan diproses; tidak menumpuk
 
 
+def ucapan_beruntun(words, **kw):
+    """Tiga ucapan pendek datang saat pengenal masih mengerjakan yang pertama; kembalikan panjang ucapan yang sempat dikenali."""
+    dikenali, mulai, lanjut = [], threading.Event(), threading.Event()
+
+    class Lambat(FakeRecognizer):
+        def transcribe(self, audio, prompt):
+            dikenali.append(len(audio))
+            mulai.set()
+            lanjut.wait(5)
+            return super().transcribe(audio, prompt)
+    lis = Listener(Config(), words, Lambat, lambda d: FakeMic(), **kw)
+    pekerja = threading.Thread(target=lis._work_loop, daemon=True)
+    lis._waiting.append((0, WORD[:1000]))
+    lis._wake.set()
+    pekerja.start()
+    assert mulai.wait(5)
+    for n in (2000, 3000):
+        lis._waiting.append((0, WORD[:n]))
+        lis._wake.set()
+    lanjut.set()
+    wait(lambda: len(dikenali) == 3, 1.0)
+    lis._stop.set()
+    lis._wake.set()
+    pekerja.join(5)
+    return dikenali
+
+
+def test_a_longer_queue_hears_quick_successive_utterances_in_order(words):
+    assert ucapan_beruntun(words) == [1000, 3000]                   # bawaan: yang di tengah hilang
+    assert ucapan_beruntun(words, antrean=4) == [1000, 2000, 3000]
+
+
 def test_recognizer_error_skips_that_utterance_and_keeps_listening(words, capsys):   # Review Focus 4
     lis, rec = make(words, FakeRecognizer(["dasar anjir"], fail_on={1}))
     assert lis.hear(WORD).matches == () and lis.snapshot().notice_seq == 0
