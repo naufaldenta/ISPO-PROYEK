@@ -463,6 +463,7 @@
 "JATUH TERDETEKSI": "ตรวจพบการล้ม",
 "INDIKASI KEKERASAN TERDETEKSI": "ตรวจพบสัญญาณความรุนแรง",
 "TIDAK DAPAT DINILAI": "ประเมินไม่ได้",
+"GERAKAN MENCURIGAKAN: SEDANG DIPERIKSA": "การเคลื่อนไหวน่าสงสัย: กำลังตรวจสอบ",
 "KAMERA TERPUTUS": "กล้องขาดการเชื่อมต่อ",
 "MENUNGGU GAMBAR": "กำลังรอภาพ",
 "MENYIAPKAN PENILAI…": "กำลังเตรียมตัวประเมิน…",

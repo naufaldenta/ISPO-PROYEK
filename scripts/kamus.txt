@@ -484,6 +484,7 @@ AMAN ||| SAFE ||| 安全 ||| ปลอดภัย
 JATUH TERDETEKSI ||| FALL DETECTED ||| 检测到跌倒 ||| ตรวจพบการล้ม
 INDIKASI KEKERASAN TERDETEKSI ||| SIGNS OF VIOLENCE DETECTED ||| 检测到暴力迹象 ||| ตรวจพบสัญญาณความรุนแรง
 TIDAK DAPAT DINILAI ||| CANNOT BE ASSESSED ||| 无法评估 ||| ประเมินไม่ได้
+GERAKAN MENCURIGAKAN: SEDANG DIPERIKSA ||| SUSPICIOUS MOVEMENT: BEING CHECKED ||| 可疑动作：正在核实 ||| การเคลื่อนไหวน่าสงสัย: กำลังตรวจสอบ
 KAMERA TERPUTUS ||| CAMERA DISCONNECTED ||| 摄像头已断开 ||| กล้องขาดการเชื่อมต่อ
 MENUNGGU GAMBAR ||| WAITING FOR IMAGE ||| 等待画面 ||| กำลังรอภาพ
 MENYIAPKAN PENILAI… ||| PREPARING ASSESSOR… ||| 正在准备评估器… ||| กำลังเตรียมตัวประเมิน…

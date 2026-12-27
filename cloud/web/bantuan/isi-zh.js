@@ -172,6 +172,7 @@
     { w: "hijau", l: "绿色", n: "AMAN", a: "没有事件。放心，SAHABAT 仍在守护。" },
     { w: "merah", l: "红色：跌倒", n: "JATUH TERDETEKSI", a: "有人跌倒了。警报响起。马上去查看。" },
     { w: "merah", l: "红色：暴力", n: "INDIKASI KEKERASAN TERDETEKSI", a: "有像在打架的动作。警报响起。去查看。这只是迹象，不是定论。" },
+    { w: "kuning", l: "琥珀色", n: "GERAKAN MENCURIGAKAN: SEDANG DIPERIKSA", a: "有像打架的动作，正在核实，最多大约 10 秒。如果属实或无法确定，警报就会响。" },
     { w: "abu", l: "灰色", n: "TIDAK DAPAT DINILAI", a: "摄像头断开了，或者没有可以判断的人。请确认整个身体都能被看到。" },
     { w: "kuning", l: "黄色", n: "PERINGATAN KATA KASAR", a: "听到了脏话。这个词会被屏蔽，提醒会自己消失。" },
   ],

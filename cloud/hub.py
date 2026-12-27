@@ -24,7 +24,7 @@ class Hub:
         self.pada_alarm = pada_alarm                           # (sekolah_id, jenis, nama kamera, waktu): mis. notifikasi WhatsApp
         self._kamera: dict[int, dict[str, dict]] = {}          # sekolah_id -> kunci -> {nama, jenis, status}
         self._penonton: dict[int, set[asyncio.Queue]] = {}
-        self._terakhir: dict[tuple[int, str], tuple[float, str, int]] = {}   # (sekolah, kunci) -> (waktu, bar, alarm_seq)
+        self._terakhir: dict[tuple[int, str], tuple[float, str, int, bool]] = {}   # (sekolah, kunci) -> (waktu, bar, alarm_seq, diperiksa)
         self._ack: dict[tuple[int, str], Callable[[], Awaitable[bool]]] = {}  # (sekolah, kunci) -> menutup alarm kamera itu
         self._sensor: dict[int, dict[str, dict]] = {}          # sekolah_id -> kunci -> {nama, tingkat, skor, paket, rssi}
         self._terlewat: dict[tuple[int, str], Callable[[], Awaitable[tuple[str, str]]]] = {}   # (sekolah, kunci) -> simpan kejadian terlewat
@@ -127,17 +127,18 @@ class Hub:
         if info is None or not status.get("ok") or "bar" not in status:
             return
         info["status"] = {k: status[k] for k in ("bar", "text", "fps", "people", "slow", "alarm_seq", "slow_text", "jenis_alarm",
-                                                 "dikenali", "hemat") if k in status}
+                                                 "dikenali", "hemat", "diperiksa") if k in status}
         sekarang = self._clock()
-        waktu, bar, alarm = self._terakhir.get((sekolah_id, kunci), (-1e9, None, -1))
+        waktu, bar, alarm, periksa = self._terakhir.get((sekolah_id, kunci), (-1e9, None, -1, False))
         penting = status["bar"] != bar or status.get("alarm_seq") != alarm
+        periksa_berubah = bool(status.get("diperiksa")) != periksa         # hanya tulisan di layar, bukan kabar alarm
         if penting and status["bar"] in ("jatuh", "kekerasan") and self.pada_alarm is not None:
             try:
                 orang = status.get("dikenali") or ()
                 self.pada_alarm(sekolah_id, status.get("jenis_alarm") or status["bar"], info["nama"], time.time(), *([orang] if orang else []))
             except Exception:                                  # pemberi kabar tidak boleh mengganggu penyiaran status
                 pass
-        if not penting and sekarang - waktu < self.jeda_s:
+        if not (penting or periksa_berubah) and sekarang - waktu < self.jeda_s:
             return
-        self._terakhir[(sekolah_id, kunci)] = (sekarang, status["bar"], status.get("alarm_seq"))
+        self._terakhir[(sekolah_id, kunci)] = (sekarang, status["bar"], status.get("alarm_seq"), bool(status.get("diperiksa")))
         self._kirim(sekolah_id, {"tipe": "status", "kunci": kunci, "nama": info["nama"], "jenis": info["jenis"], **info["status"]})

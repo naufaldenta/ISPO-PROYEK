@@ -119,6 +119,7 @@ body[data-bar="kamera_terputus"] #dot { color: var(--gray); }
 #strip .cip { white-space: nowrap; }
 #strip .cip::before { content: "● "; color: var(--gray); }
 #strip .cip[data-bar="aman"]::before { color: #34c759; }
+#strip .cip[data-bar="diperiksa"]::before { color: #ffb020; }
 #strip .cip[data-bar="jatuh"]::before, #strip .cip[data-bar="kekerasan"]::before { color: #ff3b30; }
 
 /* grid CCTV (status dan cuplikan gambar terakhir) */
@@ -128,6 +129,7 @@ body[data-bar="kamera_terputus"] #dot { color: var(--gray); }
 }
 .kartu-cctv { background: var(--panel); border-left: 8px solid var(--gray); border-radius: 12px; padding: 16px 18px; }
 .kartu-cctv[data-bar="aman"] { border-left-color: var(--green); }
+.kartu-cctv[data-bar="diperiksa"] { border-left-color: #ffb020; }
 .kartu-cctv[data-bar="jatuh"], .kartu-cctv[data-bar="kekerasan"] { border-left-color: var(--red); background: #3a1a1a; }
 .kartu-cctv .cuplikan { display: block; width: 100%; aspect-ratio: 16 / 9; max-height: 52vh; object-fit: cover; border-radius: 8px; margin-bottom: 10px; background: #000; cursor: zoom-in; }
 .kartu-cctv.besar { grid-column: 1 / -1; }
@@ -145,8 +147,9 @@ body[data-bar="kamera_terputus"] #dot { color: var(--gray); }
   background: var(--gray); transition: background 0.15s; flex-wrap: wrap; text-align: center;
 }
 #bar-text { font-size: var(--f-bar); font-weight: 800; letter-spacing: 0.02em; line-height: 1.1; }
-body[data-bar="jatuh"] #bar-text, body[data-bar="kekerasan"] #bar-text { font-size: calc(var(--f-bar) * 0.8); }
+body[data-bar="jatuh"] #bar-text, body[data-bar="kekerasan"] #bar-text, body[data-bar="diperiksa"] #bar-text { font-size: calc(var(--f-bar) * 0.8); }
 body[data-bar="aman"] #bar { background: var(--green); }
+body[data-bar="diperiksa"] #bar { background: #ffb020; }
 body[data-bar="jatuh"] #bar, body[data-bar="kekerasan"] #bar { background: var(--red); animation: pulse 0.9s ease-in-out infinite; }
 body[data-bar="jatuh"] #bar-text::before, body[data-bar="kekerasan"] #bar-text::before { content: "⚠ "; }
 @keyframes pulse { 50% { background: #8f1d14; } }

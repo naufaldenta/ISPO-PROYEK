@@ -10,7 +10,8 @@
   const aturLaju = (fps) => { if (typeof fps === "number" && fps >= 5 && fps <= 30) FRAME_MS = Math.round(1000 / fps); };
   const TERTUNDA_MAKS = 3;                                // frame yang boleh terkirim tanpa jawaban: jarak jauh ke server tidak lagi membatasi laju (sama dengan Penyambung CCTV)
   const WARNA = { green: "#34c759", red: "#ff3b30", gray: "#a0a0a0", out: "#7d7d7d" };     // sama dengan warna di mesin
-  const TINGKAT = { kamera_terputus: 0, aman: 1, tidak_dinilai: 2, jatuh: 3, kekerasan: 4 };
+  const TINGKAT = { kamera_terputus: 0, aman: 1, tidak_dinilai: 2, diperiksa: 2.5, jatuh: 3, kekerasan: 4 };
+  const barLayar = (st) => (!st ? "kamera_terputus" : st.diperiksa ? "diperiksa" : st.bar);      // warna di layar; "diperiksa" = alarm ditahan sebentar
   const JENIS = { jatuh: "Jatuh", kekerasan: "Indikasi kekerasan" };
   const TEKS_BAR = { kamera_terputus: "KAMERA BELUM DINYALAKAN", menyiapkan: "MENYIAPKAN PENILAI…" };
 
@@ -140,7 +141,7 @@
     let paling = null;
     for (const [kunci, s] of sumber) {
       if (!s.status) continue;
-      const t = TINGKAT[s.status.bar] ?? 0;
+      const t = TINGKAT[barLayar(s.status)] ?? 0;
       if (paling === null || t > paling.t) paling = { t, kunci, s };
     }
     return paling;
@@ -152,10 +153,10 @@
     $("utama").dataset.adaCctv = cctv.length ? "1" : "0";
     // bar: kamera yang paling parah; untuk CCTV disertai namanya
     const p = terparah();
-    const bar = p ? p.s.status.bar : "kamera_terputus";
+    const bar = barLayar(p && p.s.status);
     document.body.dataset.bar = bar;
     let teks = p ? p.s.status.text : (jalan ? TEKS_BAR.menyiapkan : TEKS_BAR.kamera_terputus);   // kamera menyala, penilaian pertama belum datang
-    if (p && p.kunci !== kunciSendiri && (bar === "jatuh" || bar === "kekerasan")) teks += " — " + p.s.nama;
+    if (p && p.kunci !== kunciSendiri && (bar === "jatuh" || bar === "kekerasan" || bar === "diperiksa")) teks += " — " + p.s.nama;
     $("bar-text").textContent = teks;
     $("ack").hidden = !(bar === "jatuh" || bar === "kekerasan");
     $("ack").dataset.kunci = p ? p.kunci : "";
@@ -268,7 +269,7 @@
       k.lokal = lokalDari(kunci);                                      // kamera tambahan perangkat ini: digambar dari videonya sendiri
       k.el.hidden = !!fokusCctv && fokusCctv !== kunci;                 // dipilih satu kamera: hanya itu yang tampil, besar
       if (fokusCctv === kunci) k.el.classList.add("besar");
-      k.el.dataset.bar = s.status ? s.status.bar : "kamera_terputus";
+      k.el.dataset.bar = barLayar(s.status);
       k.h3.textContent = s.nama;
       k.teks.textContent = s.status ? s.status.text : "MENUNGGU GAMBAR";
       k.rinci.textContent = s.status ? `${s.status.people} orang · ${s.status.fps} penilaian per detik` +
@@ -404,7 +405,7 @@
       const c = node("button", undefined, "cip"); c.type = "button"; c.title = "Tampilkan kamera ini di layar utama";
       c.addEventListener("click", () => setFokus(fokusCctv === kunci ? "" : kunci));
       return c;
-    }, (c, s) => { c.textContent = `${s.nama}: ${s.status ? s.status.text : "…"}`; c.dataset.bar = s.status ? s.status.bar : "kamera_terputus"; });
+    }, (c, s) => { c.textContent = `${s.nama}: ${s.status ? s.status.text : "…"}`; c.dataset.bar = barLayar(s.status); });
   }
 
   function renderDaftarCctv(cctv) {
@@ -415,7 +416,7 @@
       b.addEventListener("click", () => { $("dlg-kamera").close(); setFokus(kunci); });
       kartu.append(node("h3", s.nama), node("div", undefined, "teks"), b);
       return kartu;
-    }, (kartu, s) => { kartu.dataset.bar = s.status ? s.status.bar : "kamera_terputus"; kartu.querySelector(".teks").textContent = s.status ? s.status.text : "MENUNGGU GAMBAR"; });
+    }, (kartu, s) => { kartu.dataset.bar = barLayar(s.status); kartu.querySelector(".teks").textContent = s.status ? s.status.text : "MENUNGGU GAMBAR"; });
   }
 
   // ------------------------------------------------------------------ pantau: status semua kamera sekolah

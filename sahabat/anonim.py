@@ -8,10 +8,20 @@ Tingkat:
 - "kepala": area kepala tiap orang (dari hidung, mata, telinga; bila tak terlihat, dikira dari bahu);
 - "tubuh": seluruh area orang yang terlihat (lebih aman, gerak tetap terbaca kasar).
 
-Batasan jujur: yang tidak terdeteksi YOLO (orang di latar yang terlalu kecil, tertutup, atau membelakangi kamera)
-TIDAK tersamarkan. Penyamaran ini mengurangi risiko, bukan menghapusnya.
+Untuk gambar yang dikirim ke luar dipakai `samarkan_sekitar`, yang lebih ketat dari `samarkan`:
+- kepala yang terlihat sampai 0,5 detik sebelum dan sesudahnya ikut dipikselkan di tempat itu;
+- orang yang menghilang di tengah gambar (tertutup orang lain) membuat gambarnya tidak dikirim, karena letak kepalanya tidak pasti;
+- wajah yang masih ditemukan pendeteksi wajah (orang yang terlewat model kerangka) ikut dipikselkan.
+
+Batasan jujur: orang yang tidak pernah terdeteksi model kerangka DAN wajahnya tidak ditemukan pendeteksi wajah (terlalu kecil,
+buram, atau menyamping) TIDAK tersamarkan. Penyamaran ini mengurangi risiko, bukan menghapusnya.
 """
 from __future__ import annotations
+
+import os
+import threading
+from pathlib import Path
+from typing import Callable
 
 import cv2
 import numpy as np
@@ -23,6 +33,15 @@ TINGKAT = ("kepala", "tubuh")
 HEAD_MARGIN = 0.6                    # perluasan kotak kepala, sebagai pecahan ukurannya
 BODY_MARGIN = 0.15
 PIXEL_BLOCKS = 6                     # kotak disusutkan menjadi paling banyak ini x ini blok
+SEKITAR_S = 0.5                      # kepala yang terlihat dalam selang ini ikut dipikselkan
+SAMBUNG_S = 1.0                      # nomor orang berganti: nomor baru muncul paling lama sekian detik sesudah yang lama hilang
+TEPI = 0.06                          # kepala sedekat ini dari tepi kiri/kanan/bawah dianggap keluar gambar, bukan tertutup
+WAJAH_MARGIN = 0.35
+SKOR_WAJAH = 0.5                     # lebih longgar daripada pengenalan wajah: di sini lebih baik terlalu banyak yang disamarkan
+SISI_WAJAH = 960                     # gambar kecil diperbesar dulu (seolah selebar ini) supaya wajah yang jauh ikut ditemukan
+BERKAS_WAJAH = "face_detection_yunet_2023mar.onnx"
+_wajah_kunci = threading.Lock()
+_wajah: dict = {}
 
 
 def _box(points: np.ndarray) -> tuple[float, float, float, float]:
@@ -93,3 +112,105 @@ def samarkan(frame: np.ndarray, orang: list[dict], tingkat: str = "kepala") -> n
 def jumlah_tak_tersamarkan(orang: list[dict], tingkat: str = "kepala") -> int:
     """Berapa orang di daftar yang tidak punya titik cukup untuk disamarkan."""
     return sum(_kotak(p, tingkat) is None for p in orang)
+
+
+def wajah_tersisa(gambar: np.ndarray, skala: float = 1.0) -> list[tuple[float, float, float, float]]:
+    """Kotak wajah yang masih ditemukan pendeteksi wajah (YuNet). Kosong bila berkas modelnya tidak ada di komputer ini."""
+    berkas = Path(os.environ.get("SAHABAT_WAJAH_DIR") or Path(__file__).resolve().parents[1] / "models" / "wajah") / BERKAS_WAJAH
+    if skala != 1.0:
+        gambar = cv2.resize(gambar, None, fx=skala, fy=skala, interpolation=cv2.INTER_LINEAR)
+    with _wajah_kunci:                               # jaringan OpenCV tidak aman dipakai banyak utas sekaligus
+        if str(berkas) not in _wajah:
+            _wajah[str(berkas)] = cv2.FaceDetectorYN.create(str(berkas), "", (320, 320), SKOR_WAJAH) if berkas.is_file() else None
+        detektor = _wajah[str(berkas)]
+        if detektor is None:
+            return []
+        detektor.setInputSize((int(gambar.shape[1]), int(gambar.shape[0])))
+        _, baris = detektor.detect(gambar)
+    return [(x / skala, y / skala, (x + w) / skala, (y + h) / skala) for x, y, w, h in
+            (tuple(float(v) for v in b[:4]) for b in (baris if baris is not None else []))]
+
+
+def _kepala_luar(person: dict) -> tuple[float, float, float, float] | None:
+    """Kotak kepala untuk gambar yang dikirim ke luar. Kepala yang tertutup sebagian (kurang dari 2 titik yang yakin) letaknya sering
+    meleset, jadi seluruh daerah di atas bahu ikut ditutup."""
+    kotak = _kotak(person, "kepala")
+    kp, conf = np.asarray(person["kp"], dtype=np.float64).reshape(17, 2), np.asarray(person["conf"], dtype=np.float64).reshape(17)
+    if kotak is None or (conf[list(HEAD)] >= 0.5).sum() >= 2:
+        return kotak
+    ukuran, bahu = kotak[2] - kotak[0], kp[[i for i in SHOULDERS if conf[i] >= VISIBLE]]
+    r = max(ukuran, float(np.linalg.norm(bahu[0] - bahu[1])) if len(bahu) == 2 else 0.0)
+    cx, bawah = (kotak[0] + kotak[2]) / 2, float(bahu[:, 1].max()) if len(bahu) else kotak[3]
+    return (min(kotak[0], cx - 0.9 * r), min(kotak[1] - 0.5 * ukuran, bawah - 1.8 * r), max(kotak[2], cx + 0.9 * r), max(kotak[3], bawah))
+
+
+def jejak_kepala(rekaman: list) -> dict:
+    """nomor orang -> [(waktu, kotak kepala)] dari rekaman [(waktu, JPEG, overlay)]."""
+    jejak: dict = {}
+    for t, _, overlay in rekaman:
+        for n, p in enumerate((overlay or {}).get("orang") or []):
+            kotak = _kepala_luar(p)
+            if kotak is not None:
+                nomor = p.get("id")
+                jejak.setdefault(nomor if nomor is not None else ("tanpa_nomor", t, n), []).append((t, kotak))
+    return jejak
+
+
+def _di_tepi(kotak, lebar: int, tinggi: int) -> bool:
+    return kotak[0] <= TEPI * lebar or kotak[2] >= (1 - TEPI) * lebar or kotak[3] >= (1 - TEPI) * tinggi
+
+
+def _bersambung(jejak: dict, nomor, t: float, kotak, sesudah: bool) -> bool:
+    """Apakah orang ini hanya berganti nomor: nomor lain mulai (atau berakhir) di tempat dan waktu yang berdekatan."""
+    ukuran = max(kotak[2] - kotak[0], kotak[3] - kotak[1])
+    for lain, titik in jejak.items():
+        if lain == nomor:
+            continue
+        t2, k2 = titik[0] if sesudah else titik[-1]
+        jeda = t2 - t if sesudah else t - t2
+        jarak = np.hypot((k2[0] + k2[2] - kotak[0] - kotak[2]) / 2, (k2[1] + k2[3] - kotak[1] - kotak[3]) / 2)
+        if 0 < jeda <= SAMBUNG_S and jarak <= 1.5 * max(ukuran, k2[2] - k2[0]):
+            return True
+    return False
+
+
+def kepala_tidak_pasti(jejak: dict, t: float, lebar: int, tinggi: int) -> bool:
+    """Ada orang yang mestinya masih di gambar pada waktu t tetapi letak kepalanya tidak diketahui (tertutup atau luput dari deteksi)."""
+    for nomor, titik in jejak.items():
+        if any(abs(x[0] - t) <= SEKITAR_S for x in titik):
+            continue
+        sebelum = [x for x in titik if x[0] < t]
+        sesudah = [x for x in titik if x[0] > t]
+        if sebelum and sesudah:
+            return True                                       # terlihat sebelum dan sesudahnya: sekarang pasti tertutup
+        waktu, kotak = sebelum[-1] if sebelum else sesudah[0]
+        if not _di_tepi(kotak, lebar, tinggi) and not _bersambung(jejak, nomor, waktu, kotak, bool(sebelum)):
+            return True
+    return False
+
+
+def samarkan_sekitar(rekaman: list, i: int, potong: Callable | None = None, jejak: dict | None = None) -> np.ndarray | None:
+    """Gambar ke-i dari rekaman [(waktu, JPEG, overlay)] yang aman dikirim ke luar, atau None bila ada kepala yang tidak pasti tertutup.
+    `potong(tinggi, lebar)` -> (y0, y1, x0, x1): hanya bagian itu yang dikembalikan."""
+    t, jpeg, overlay = rekaman[i]
+    orang = (overlay or {}).get("orang") or []
+    if not orang or jumlah_tak_tersamarkan(orang):            # tanpa orang terdeteksi, wajah bisa lolos: jangan kirim
+        return None
+    gambar = cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_COLOR)
+    jejak = jejak_kepala(rekaman) if jejak is None else jejak
+    if gambar is None or kepala_tidak_pasti(jejak, t, gambar.shape[1], gambar.shape[0]):
+        return None
+    for titik in jejak.values():
+        for t2, kotak in titik:
+            if abs(t2 - t) <= SEKITAR_S:
+                pikselkan(gambar, kotak)
+    skala = max(1.0, SISI_WAJAH / max(gambar.shape[:2]))
+    if potong is not None:
+        y0, y1, x0, x1 = potong(*gambar.shape[:2])
+        gambar = gambar[y0:y1, x0:x1]
+        if min(gambar.shape[:2]) < 8:
+            return None
+    for x0, y0, x1, y1 in wajah_tersisa(gambar, skala):
+        m = WAJAH_MARGIN * max(x1 - x0, y1 - y0)
+        pikselkan(gambar, (x0 - m, y0 - m, x1 + m, y1 + m))
+    return gambar

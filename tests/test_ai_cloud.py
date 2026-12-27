@@ -132,7 +132,7 @@ def test_only_pixelated_frames_are_sent_and_the_opinion_is_returned_for_the_log(
         time.sleep(0.05)
     assert hasil and hasil[0].jawaban.kejadian == "bukan" and len(jawab.panggilan) == 1
     kirim = jawab.panggilan[0]
-    assert kirim["kunci"] == "sk-uji" and 1 <= len(kirim["frames"]) <= 6
+    assert kirim["kunci"] == "sk-uji" and len(kirim["frames"]) == 10
     for jpeg in kirim["frames"]:
         gambar = cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_COLOR)
         assert gambar is not None and gambar.shape[1] <= 640

@@ -91,6 +91,11 @@ class Router:
     def model_utama(self) -> str:
         return self.penyedia[0].model_cepat if self.penyedia else ""
 
+    @property
+    def model_pemeriksa(self) -> str:
+        """Model yang memeriksa alarm model kita."""
+        return self.penyedia[0].model("kuat") if self.penyedia else ""
+
     @classmethod
     def dari_env(cls, env, **kw) -> "Router":
         urutan = [n.strip().lower() for n in (env.get("SAHABAT_AI_URUTAN") or URUTAN_BAWAAN).split(",") if n.strip()]

@@ -171,6 +171,7 @@
     { w: "hijau", l: "Green", n: "AMAN", a: "Nothing is happening. Relax, SAHABAT is still on guard." },
     { w: "merah", l: "Red: fall", n: "JATUH TERDETEKSI", a: "Someone fell. The alarm sounds. Go and check right away." },
     { w: "merah", l: "Red: violence", n: "INDIKASI KEKERASAN TERDETEKSI", a: "Movement that looks like fighting. The alarm sounds. Go and check. This is a sign, not a verdict." },
+    { w: "kuning", l: "Amber", n: "GERAKAN MENCURIGAKAN: SEDANG DIPERIKSA", a: "A movement looks like fighting and is being double-checked, for about 10 seconds at most. If it is real or unclear, the alarm sounds." },
     { w: "abu", l: "Gray", n: "TIDAK DAPAT DINILAI", a: "The camera is disconnected, or nobody can be judged. Make sure the whole body is visible." },
     { w: "kuning", l: "Yellow", n: "PERINGATAN KATA KASAR", a: "A rude word was heard. The word is censored and the warning goes away by itself." },
   ],

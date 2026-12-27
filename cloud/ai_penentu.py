@@ -10,9 +10,11 @@ Tiga cara (dipilih superadmin per akun, dibaca ulang tiap beberapa detik, jadi b
 - ragu: hanya alarm model kita yang diperiksa AI (tanpa pindai berkala). Langkah tengah saat model kita sudah cukup pintar.
 - catat: model kita yang memutuskan; AI hanya mencatat pendapatnya (perilaku lama).
 
-Penilaian bertingkat: model murah/cepat dulu; bila jawabannya mencurigakan atau ragu, dikonfirmasi model kuat, sebisa mungkin dari
-penyedia LAIN. Pengaman tetap sama dengan sahabat/ai_verifikasi.py: hanya frame yang kepalanya sudah dipikselkan yang dikirim, frame
-tanpa orang terdeteksi tidak dikirim, dan semua kegagalan pada alarm model kita berujung alarm berbunyi (bila ragu, bunyikan).
+Alarm model kita ditanyakan LANGSUNG ke model kuat dengan 10 gambar rapat (tiap 0,2 dtk). Diuji 27 Desember 2026 pada rekaman sendiri:
+model murah ragu pada 47 dari 69 kejadian, jadi bertanya dua kali membuat jawabannya melewati tenggat dan alarm keliru tetap berbunyi.
+Pindai berkala tetap bertingkat karena jauh lebih sering: model murah dulu; bila mencurigakan atau ragu, dikonfirmasi model kuat, sebisa
+mungkin dari penyedia LAIN. Pengaman tetap sama dengan sahabat/ai_verifikasi.py: hanya frame yang kepalanya sudah dipikselkan yang
+dikirim, frame dengan kepala yang tidak pasti tidak dikirim, dan semua kegagalan pada alarm model kita berujung alarm berbunyi.
 Semua penyedia mati: keputusan kembali ke model kita.
 
 Setiap jawaban AI disimpan sebagai bahan latih (cloud/data_latih.py): urutan kerangka di sekitar momen itu, skor model kita, dan label
@@ -32,7 +34,8 @@ from typing import Callable
 import numpy as np
 
 from sahabat import ai_penilai
-from sahabat.ai_verifikasi import SEBELUM_S, SESUDAH_S, Hasil, Verifikator, siapkan_frame
+from sahabat.ai_verifikasi import RAPAT_SEBELUM_S, RAPAT_SESUDAH_S, SEBELUM_S, SESUDAH_S, Hasil, Verifikator, siapkan_frame, siapkan_rapat
+from sahabat.anonim import SEKITAR_S
 
 from .ai_router import Balasan, Router, SemuaGagal
 
@@ -67,8 +70,13 @@ PROB_CALON = 0.30               # skor pasangan model kita yang sudah patut dipi
 GERAK_MIN = 0.12                # perpindahan badan minimal (relatif tinggi badan) dalam ~0,7 dtk agar pindai berkala jalan
 AMBANG_ALARM = 0.60             # keyakinan minimal AI untuk membunyikan alarm dari pindai
 JEDA_SETELAH_ALARM_S = 20.0     # setelah AI membunyikan alarm, pindai berhenti sebentar (tidak membanjiri alarm)
+SEBELUM_PINDAI_S = 2.0
 SESUDAH_PINDAI_S = 1.0          # tunggu frame sesudah momen pindai
-N_PINDAI = 4
+# Gambar rapat seperti pada pemeriksaan alarm. Diuji 27 Desember 2026 (rekaman 17 November, 24 momen kekerasan dan 40 momen biasa) lawan 4 gambar
+# penuh berjarak ±1 dtk: Haiku lalu Gemini 20 lawan 17 tertangkap, GPT-5.6 Luna 13 lawan 5, tanpa alarm keliru pada keduanya.
+N_PINDAI = 10
+N_KERUMUNAN = 4                 # kerumunan bertahan lama: gambar penuh yang jarang sudah cukup
+TUNGGU_FRAME_S = 0.1            # frame sesudah kejadian masih diproses sebentar sebelum masuk penyangga
 TENGGAT_PINDAI_S = 25.0
 KERUMUNAN_MIN = 4               # orang dalam satu kerumunan (termasuk yang di tengah)
 JARAK_KERUMUNAN = 1.0           # jarak pusat badan maksimal, dikali rata-rata tinggi badan kedua orang
@@ -203,19 +211,16 @@ class Penentu(Verifikator):
         self._selesai.put(Hasil(key, jawaban, getattr(jawaban, "model_dipakai", "") or self.model))
 
     def _nilai(self, kamera: str, t_event: float, deadline: float) -> ai_penilai.Jawaban:
-        while self._clock() < min(t_event + SESUDAH_S, deadline - 4.0):
-            self._sleep(0.1)
-        rekaman = self._ambil(kamera, t_event - SEBELUM_S, t_event + SESUDAH_S)
-        frames = siapkan_frame(rekaman, t_event)
+        while self._clock() < min(t_event + RAPAT_SESUDAH_S + TUNGGU_FRAME_S, deadline - 4.0):
+            self._sleep(0.05)
+        frames = siapkan_rapat(self._ambil(kamera, t_event - RAPAT_SEBELUM_S - SEKITAR_S, t_event + RAPAT_SESUDAH_S + TUNGGU_FRAME_S), t_event)
         if not frames:
             return ai_penilai.Jawaban("galat", galat="tanpa_frame_aman")
         if not self._kuota():
             return ai_penilai.Jawaban("galat", galat="batas_harian")
 
-        def perlu_kuat(j):                               # redam hanya dengan keyakinan tinggi; ragu: minta pendapat model kuat
-            return j.kejadian == "tidak_yakin" or (j.kejadian == "bukan" and j.keyakinan < self.ambang)
-
-        jawaban, tingkat = self.bertingkat(frames, ai_penilai.PROMPT, ai_penilai.parse_jawaban, deadline, perlu_kuat)
+        jawaban, tingkat = self.langsung(frames, ai_penilai.PROMPT, ai_penilai.parse_jawaban, deadline)
+        rekaman = self._ambil(kamera, t_event - SEBELUM_S, t_event + SESUDAH_S)          # bahan latih: sampai sesudah kejadian
         skor = max(((o or {}).get("skor") or {}).get("kekerasan") or 0.0 for _, _, o in rekaman) if rekaman else None
         self._simpan(kamera, t_event, "alarm_kita", "kekerasan", skor, jawaban, tingkat, rekaman)
         return jawaban
@@ -309,11 +314,15 @@ class Penentu(Verifikator):
 
     def _kerja_pindai(self, t: float, kamera: str, pemicu: str, skor: float) -> None:
         try:
-            while self._clock() < t + SESUDAH_PINDAI_S:
+            while self._clock() < t + SESUDAH_PINDAI_S + TUNGGU_FRAME_S:
                 self._sleep(0.1)
             kerumunan = pemicu == "kerumunan"
-            rekaman = self._ambil(kamera, t - (SEBELUM_KERUMUNAN_S if kerumunan else 2.0), t + SESUDAH_PINDAI_S)
-            frames = siapkan_frame(rekaman, t - 0.5, n=N_PINDAI)
+            if kerumunan:
+                rekaman = self._ambil(kamera, t - SEBELUM_KERUMUNAN_S, t + SESUDAH_PINDAI_S)
+                frames = siapkan_frame(rekaman, t - 0.5, n=N_KERUMUNAN)
+            else:
+                rekaman = self._ambil(kamera, t - SEBELUM_PINDAI_S - SEKITAR_S, t + SESUDAH_PINDAI_S + TUNGGU_FRAME_S)
+                frames = siapkan_rapat(rekaman, t, N_PINDAI, SEBELUM_PINDAI_S, SESUDAH_PINDAI_S)
             if not frames or not self._kuota():
                 return
 
@@ -335,6 +344,15 @@ class Penentu(Verifikator):
             self._pindai_jalan = False
 
     # ---- bersama ------------------------------------------------------------------------------------
+
+    def langsung(self, frames: list[bytes], prompt: str, parse: Callable, batas_waktu: float) -> tuple[ai_penilai.Jawaban, list[dict]]:
+        """Satu pertanyaan ke model kuat (penyedia berikutnya bila gagal). Tidak pernah melempar galat."""
+        try:
+            b = self._router.panggil(isi_gambar(frames, prompt, self._detail), "kuat", batas_waktu=batas_waktu)
+        except SemuaGagal:
+            return ai_penilai.Jawaban("galat", galat="semua_penyedia_gagal"), []
+        j = self._jawaban(b, parse)
+        return j, [self._ringkas(j, b, 2)]
 
     def bertingkat(self, frames: list[bytes], prompt: str, parse: Callable, batas_waktu: float,
                    perlu_kuat: Callable[[ai_penilai.Jawaban], bool]) -> tuple[ai_penilai.Jawaban, list[dict]]:
@@ -387,7 +405,7 @@ class Penentu(Verifikator):
     def status(self) -> dict:
         st = super().status()
         st["mode"] = {"penuh": "penentu", "ragu": "redam", "catat": "anotasi"}.get(self.mode(), "anotasi")
-        st["model"] = self._router.model_utama
+        st["model"] = self._router.model_pemeriksa
         return st
 
 

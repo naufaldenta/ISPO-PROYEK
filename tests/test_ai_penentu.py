@@ -140,7 +140,7 @@ def test_scanning_two_moving_people_lets_the_ai_raise_an_alarm_after_a_second_op
     alarm = tunggu(v.ambil_alarm)
     assert alarm and alarm[0]["jenis"] == "kekerasan" and alarm[0]["keyakinan"] == 0.9 and alarm[0]["model"] == "openai/kuat-2"
     assert [p["url"] for p in palsu.panggilan] == ["u-sumo", "u-oa"]          # cepat dulu, konfirmasi di penyedia lain
-    assert all(1 <= p["gambar"] <= 4 and set(p["detail"]) == {"low"} for p in palsu.panggilan)
+    assert [p["gambar"] for p in palsu.panggilan] == [10, 10] and all(set(p["detail"]) == {"low"} for p in palsu.panggilan)      # gambar rapat
     baris = tunggu(lambda: toko.ringkasan_ai(0)["jumlah"])
     r = toko.ringkasan_ai(0)
     assert baris == 1 and r["ai_saja"] == 1 and r["per_pemicu"] == {"pindai": 1} and r["token_masuk"] == 200
@@ -205,19 +205,64 @@ def test_our_models_alarm_is_held_and_judged_and_every_provider_down_means_it_so
     v.tutup()
 
 
-def test_an_uncertain_cheap_answer_on_our_alarm_is_settled_by_the_strong_model(sekolah):
+def test_our_alarm_goes_straight_to_the_strong_model_with_dense_frames(sekolah):
     toko, riwayat, tmp_path = sekolah
-    palsu = Palsu({"u-sumo": {"kejadian": "tidak_yakin", "keyakinan": 0.4}, "u-oa": {"kejadian": "bukan", "keyakinan": 0.92,
-                                                                                    "alasan": "tos"}})
-    v = penentu(toko, riwayat, palsu, tmp_path)
+    palsu = Palsu({"u-sumo": {"kejadian": "bukan", "keyakinan": 0.92, "alasan": "tos"}, "u-oa": {"kejadian": "kekerasan"}})
+    r = Router([Penyedia("sumopod", "u-sumo", "k1", "murah", "kuat-1"), Penyedia("openai", "u-oa", "k2", "cepat-2", "kuat-2")], panggil=palsu)
+    v = AiCloud(toko, router=r, data_latih=DataLatih(toko, tmp_path / "latih")).untuk(1, riwayat)
     t0 = time.monotonic() - 3.0
-    isi_cincin(riwayat, t0 - 1.0, 40, skor=0.9)
+    isi_cincin(riwayat, t0 - 2.0, 50, skor=0.9, gerak=False)
     assert v.ajukan(1, "", t0)
     hasil = tunggu(v.selesai)
-    assert hasil[0].jawaban.kejadian == "bukan" and hasil[0].model == "openai/kuat-2"
-    r = toko.ringkasan_ai(0)
-    assert r["kita_saja"] == 1 and r["per_pemicu"] == {"alarm_kita": 1}
+    assert hasil[0].jawaban.kejadian == "bukan" and hasil[0].model == "sumopod/kuat-1"
+    assert [(p["model"], p["gambar"]) for p in palsu.panggilan] == [("kuat-1", 10)]       # sekali tanya, tanpa model murah
+    d = toko.ringkasan_ai(0)
+    assert d["kita_saja"] == 1 and d["per_pemicu"] == {"alarm_kita": 1} and v.status()["model"] == "kuat-1"
     v.tutup()
+
+
+def test_when_the_strong_model_is_down_the_next_provider_judges_and_doubt_lets_the_alarm_sound(sekolah):
+    from sahabat.ai_penilai import keputusan
+
+    toko, riwayat, tmp_path = sekolah
+    palsu = Palsu({"u-sumo": httpx.ConnectError("x"), "u-oa": {"kejadian": "tidak_yakin", "keyakinan": 0.4}})
+    v = penentu(toko, riwayat, palsu, tmp_path)
+    t0 = time.monotonic() - 3.0
+    isi_cincin(riwayat, t0 - 2.0, 50, gerak=False)
+    assert v.ajukan(1, "", t0)
+    hasil = tunggu(v.selesai)
+    assert hasil[0].model == "openai/kuat-2" and keputusan(hasil[0].jawaban) == "bunyi" and len(palsu.panggilan) == 2
+    v.tutup()
+
+
+def test_the_screen_says_it_is_being_checked_while_the_alarm_is_held(sekolah):
+    from cloud.hub import Hub
+    from cloud.sesi_kamera import TEKS_DIPERIKSA, SesiKamera
+    from sahabat.alarm import Event
+
+    toko, riwayat, _ = sekolah
+    jam = [100.0]
+    mesin = Engine(Config(), None, PoseKosong(), riwayat=riwayat)
+    sesi = SesiKamera(mesin, riwayat, toko, toko.perangkat_browser(1), clock=lambda: jam[0])
+    assert "diperiksa" not in sesi.proses(jpeg())
+    e = Event("violence", 100.0, (1, 2), "none", "model")
+    mesin.alarm.tambah(e)
+    assert mesin.alarm.tarik(e)
+    jam[0] += 0.5
+    st = sesi.proses(jpeg())
+    assert st["diperiksa"] is True and st["text"] == TEKS_DIPERIKSA and st["bar"] not in ("jatuh", "kekerasan")
+    mesin.alarm.lepas(e)
+    jam[0] += 0.5
+    st = sesi.proses(jpeg())
+    assert st["bar"] == "kekerasan" and "diperiksa" not in st and st["text"] != TEKS_DIPERIKSA
+
+    hub, kirim = Hub(clock=lambda: 5.0), []
+    hub._kirim = lambda sid, pesan: kirim.append(pesan)
+    hub._kamera[1] = {"k": {"nama": "Kelas", "jenis": "cctv", "status": None}}
+    dasar = {"ok": True, "bar": "aman", "text": "AMAN", "alarm_seq": 0}
+    for tambahan in ({}, {"diperiksa": True, "text": TEKS_DIPERIKSA}, {"diperiksa": True, "text": TEKS_DIPERIKSA}, {}):
+        hub.status(1, "k", {**dasar, **tambahan})
+    assert [p.get("diperiksa", False) for p in kirim] == [False, True, False]           # perubahan langsung disiarkan, tidak menunggu jeda
 
 
 def test_parse_scan_answer_accepts_fall_and_rejects_anything_else():
@@ -359,6 +404,7 @@ def test_four_people_staying_together_are_asked_the_crowd_question_and_can_sound
     alarm = v.ambil_alarm()
     assert [a["jenis"] for a in alarm] == ["kerumunan"] and alarm[0]["pemicu"] == "kerumunan" and alarm[0]["keyakinan"] == 0.85
     assert "PERUNDUNGAN BERKELOMPOK" in palsu.panggilan[0]["teks"] and len(palsu.panggilan) == 2
+    assert all(1 <= p["gambar"] <= 4 for p in palsu.panggilan)                  # kerumunan memakai gambar penuh yang jarang
     r = toko.ringkasan_ai(0)
     assert r["kerumunan"] == {"kerumunan": 1} and r["tegas"] == 0 and r["ai_saja"] == 0     # bukan pertanyaan model kita
     v.tutup()

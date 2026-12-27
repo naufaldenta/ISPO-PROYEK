@@ -172,6 +172,7 @@
     { w: "hijau", l: "Hijau", n: "AMAN", a: "Tidak ada kejadian. Tenang, SAHABAT tetap berjaga." },
     { w: "merah", l: "Merah: jatuh", n: "JATUH TERDETEKSI", a: "Ada yang jatuh. Alarm berbunyi. Segera datangi dan periksa." },
     { w: "merah", l: "Merah: kekerasan", n: "INDIKASI KEKERASAN TERDETEKSI", a: "Ada gerakan yang mirip berkelahi. Alarm berbunyi. Datangi dan periksa. Ini indikasi, bukan putusan." },
+    { w: "kuning", l: "Kuning tua", n: "GERAKAN MENCURIGAKAN: SEDANG DIPERIKSA", a: "Ada gerakan yang mirip berkelahi dan sedang dipastikan, paling lama sekitar 10 detik. Kalau benar atau meragukan, alarm berbunyi." },
     { w: "abu", l: "Abu-abu", n: "TIDAK DAPAT DINILAI", a: "Kamera terputus, atau tidak ada orang yang bisa dinilai. Pastikan seluruh badan kelihatan." },
     { w: "kuning", l: "Kuning", n: "PERINGATAN KATA KASAR", a: "Terdengar kata kasar. Kata disensor dan peringatan hilang sendiri." },
   ],

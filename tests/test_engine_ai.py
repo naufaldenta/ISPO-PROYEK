@@ -1,7 +1,7 @@
 from types import SimpleNamespace
 
 from sahabat.ai_penilai import Jawaban
-from sahabat.ai_verifikasi import Hasil
+from sahabat.ai_verifikasi import TENANG_REDAM_S, Hasil
 from sahabat.config import Config
 from sahabat.engine import Engine
 
@@ -159,3 +159,19 @@ def test_a_broken_ai_never_stops_the_alarm():
         if snap.alarm_seq:
             break
     assert snap.alarm_seq == 1 and e.alarm.active is not None
+
+
+def test_a_real_punch_soon_after_a_dismissed_alarm_is_still_checked():
+    """Rekaman 17 November: AI benar membatalkan alarm saat dua orang hanya berdiri, lalu pukulan sungguhan datang 5-13 detik kemudian.
+    Masa tenang yang panjang membuat pukulan itu tidak pernah diperiksa."""
+    ai = FakeAI()
+    ai.tenang_s = TENANG_REDAM_S
+    e = build(repeated_punch, ai)
+    t, _ = run_until_submitted(e, ai)
+    ai.jawab(ai.diajukan[0][0], "bukan", 0.95)
+    for u in ticks(t + 0.1, t + 6.0):
+        step(e, u)
+    assert len(ai.diajukan) >= 2 and e.alarm.active is None                    # diperiksa lagi, belum berbunyi sebelum AI menjawab
+    ai.jawab(ai.diajukan[1][0], "kekerasan", 0.95)
+    step(e, t + 6.1)
+    assert e.alarm.active is not None
