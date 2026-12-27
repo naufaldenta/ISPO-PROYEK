@@ -11,7 +11,6 @@ RiwayatSamar tetap ada untuk dipakai bila kebijakan berubah, tetapi tidak dipaka
 from __future__ import annotations
 
 import dataclasses
-import math
 import os
 import queue
 import time
@@ -33,28 +32,39 @@ LEBAR_KERJA = 960               # gambar lebih lebar diperkecil sebelum dinilai
 
 
 def fps_cloud(env=None) -> float:
-    """Laju penilaian per kamera di cloud (SAHABAT_CLOUD_FPS): 15 bawaan, dibatasi 5 sampai 30. Browser mengikuti angka ini (dikirim saat sambung);
+    """Laju penilaian per kamera di cloud (SAHABAT_CLOUD_FPS): 10 bawaan (laju saat model dilatih), dibatasi 5 sampai 30. Browser mengikuti angka ini (dikirim saat sambung);
     bila server tidak sanggup, laju turun sendiri karena frame berikutnya baru dikirim setelah jawaban datang."""
     try:
-        n = float((os.environ if env is None else env).get("SAHABAT_CLOUD_FPS", "15"))
+        n = float((os.environ if env is None else env).get("SAHABAT_CLOUD_FPS", "10"))
     except ValueError:
-        return 15.0
+        return 10.0
     return min(30.0, max(5.0, n))
 
 
 FPS_CLOUD = fps_cloud()
-MIN_ANTAR_S = 0.8 / FPS_CLOUD   # frame yang datang lebih rapat dari ini dilewati (klien tidak boleh membanjiri server)
+MIN_ANTAR_S = 0.5 / FPS_CLOUD   # frame yang datang lebih rapat dari ini selalu dilewati
+
+
+class PembatasLaju:
+    """Klien tidak boleh membanjiri server: rata-rata paling banyak `fps` frame per detik. Yang dibatasi laju rata-ratanya, bukan jarak dua frame:
+    kedatangan frame tidak pernah rata, dan batas jarak yang ketat membuang seperdelapan frame kamera 10 per detik (pukulan jadi terlewat) serta
+    membuat kiriman 15 per detik hanya dinilai 7,5."""
+
+    def __init__(self, fps: float) -> None:
+        self._jeda = 1.0 / fps
+        self._jadwal = -1e9                               # saat frame berikutnya seharusnya datang
+
+    def boleh(self, t: float) -> bool:
+        if t < self._jadwal - 0.5 * self._jeda:           # boleh lebih awal paling banyak setengah jeda
+            return False
+        self._jadwal = max(self._jadwal, t) + self._jeda
+        return True
 
 
 def config_laju(cfg, fps: float):
-    """Config untuk laju `fps`. Konfirmasi alarm dihitung dalam JUMLAH penilaian (jatuh 3 dari 5, kekerasan 6 dari 10, dilatih pada 10 Hz), jadi
-    jumlahnya ikut diskalakan supaya lamanya tetap sama; kalau tidak, alarm cukup menyala dalam waktu lebih pendek dan alarm keliru bertambah.
-    k dibulatkan ke atas (tidak lebih longgar), n ke terdekat. Parameter berbasis detik tidak disentuh."""
-    if abs(fps - 10.0) < 1e-9:
-        return cfg
-    f = fps / 10.0
-    return dataclasses.replace(cfg, rate_hz=fps, confirm_k=math.ceil(cfg.confirm_k * f), confirm_n=round(cfg.confirm_n * f),
-                               fall_confirm_k=math.ceil(cfg.fall_confirm_k * f), fall_confirm_n=round(cfg.fall_confirm_n * f))
+    """Config untuk laju `fps`. Konfirmasi alarm (jatuh 3 dari 5, kekerasan 6 dari 10, disetel pada 10 Hz) dihitung dalam detik, bukan jumlah
+    penilaian: `fps` hanya batas atas, dan server yang sibuk sering hanya mencapai separuhnya. Lihat sahabat/konfirmasi.py."""
+    return dataclasses.replace(cfg, rate_hz=fps, konfirmasi_detik=True)
 
 
 TINGKAT = "kepala"
@@ -62,6 +72,7 @@ SEBELUM_TERLEWAT_S, SESUDAH_TERLEWAT_S, JEDA_TERLEWAT_S = 30.0, 3.0, 10.0
 ALARM_OTOMATIS_S = 5.0          # bila sekolah memilih: alarm kembali normal sendiri sesudah sekian detik
 CEK_PILIHAN_S = 3.0
 TEKS_KERUMUNAN = "KERUMUNAN MENCURIGAKAN: ADA SISWA YANG DIKERUBUNGI"
+TEKS_DIPERIKSA = "GERAKAN MENCURIGAKAN: SEDANG DIPERIKSA"        # alarm kekerasan ditahan paling lama ±10 dtk, menunggu jawaban AI
 JENIS_KENALI = ("jatuh", "kekerasan", "kerumunan")   # kejadian kamera yang dicoba dikenali wajahnya (Riwayat + WhatsApp)
 SEBELUM_KENALI_S = 2.0
 
@@ -119,6 +130,7 @@ class SesiKamera:
         self.kamera = kamera
         self._clock = clock
         self._last = -1e9
+        self._laju = PembatasLaju(FPS_CLOUD)
         self._status: dict = {"ok": True, "bar": "kamera_terputus", "text": "Menunggu gambar", "fps": 0.0, "people": 0,
                               "slow": False, "alarm_seq": 0, "slow_text": ""}
         self._seq = 0
@@ -149,7 +161,7 @@ class SesiKamera:
         t = self._clock()
         hemat, alasan = self._mode(t)
         self._catat_mode(t, hemat, alasan)
-        if t - self._last < (HEMAT_ANTAR_S if hemat else MIN_ANTAR_S):
+        if (hemat and t - self._last < HEMAT_ANTAR_S) or not self._laju.boleh(t):
             return {**self._status, "dilewati": True, "hemat": hemat}
         mulai_proses = time.perf_counter()
         frame = cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_COLOR)
@@ -170,6 +182,8 @@ class SesiKamera:
                 self._alarm_kerumunan = None                      # sudah diperiksa guru atau kembali normal
             elif snap.bar == "kekerasan":                         # frame tempat alarm dipasang masih menampilkan bilah sebelumnya
                 self._status["text"], self._status["jenis_alarm"] = TEKS_KERUMUNAN, "kerumunan"
+        if snap.bar not in ("jatuh", "kekerasan") and getattr(getattr(self.engine, "alarm", None), "ditahan", None):
+            self._status["text"], self._status["diperiksa"] = TEKS_DIPERIKSA, True
         if kerangka or self.simpan_kerangka:
             ukuran = [int(frame.shape[1]), int(frame.shape[0])]
             orang = [{"id": int(ov.track_id), "warna": ov.color, "label": ov.label,

@@ -167,6 +167,16 @@ class CadanganPose:
             self._siap, self._jalan = pose, False
             self._cv.notify_all()
 
+    def segarkan(self) -> None:
+        """Dipanggil sesudah satu kamera berhenti: cadangan yang berbagi inti dibuat ulang bila ada kelompok inti yang kosong."""
+        with self._cv:
+            pose = self._siap
+            if pose is None or not hasattr(pose, "kurang_tepat") or not pose.kurang_tepat():
+                return
+            self._siap = None
+        pose.tutup()
+        self.isi()
+
     def tunggu_siap(self, batas_s: float) -> bool:
         with self._cv:
             self._cv.wait_for(lambda: not self._jalan, batas_s)
@@ -196,19 +206,18 @@ _PENGATUR_INTI: list = []                       # satu PengaturInti untuk seluru
 
 
 def pose_proses_aktif(env=None) -> bool:
-    """SAHABAT_CLOUD_POSE_PROSES=1: tiap kamera memakai proses pekerja sendiri (lihat pose_proses.py). Bawaan mati sampai terukur di server."""
+    """SAHABAT_CLOUD_POSE_PROSES=1: tiap kamera memakai proses pekerja sendiri (lihat pose_proses.py). docker-compose.yml menyalakannya."""
     return (os.environ if env is None else env).get("SAHABAT_CLOUD_POSE_PROSES", "") == "1"
 
 
 def _pengatur_inti():
-    """Pembagi inti untuk pekerja pose: sebanyak batas kamera + 1 (satu untuk model cadangan). Tanpa afinitas CPU (macOS) tidak ada pembagian."""
+    """Pembagi inti untuk pekerja pose, minimal SAHABAT_CLOUD_INTI_PER_KAMERA inti (bawaan 2) tiap kelompok. Tanpa afinitas CPU (macOS, Windows)
+    tidak ada pembagian."""
     if not _PENGATUR_INTI:
-        from .pose_proses import PengaturInti
+        from .pose_proses import pengatur_dari_env
         try:
-            inti = sorted(os.sched_getaffinity(0))
-            maks = int(os.environ.get("SAHABAT_CLOUD_MAKS_KAMERA", "3"))
-            _PENGATUR_INTI.append(PengaturInti(inti, maks + 1))
-        except (AttributeError, ValueError):
+            _PENGATUR_INTI.append(pengatur_dari_env(sorted(os.sched_getaffinity(0))))
+        except AttributeError:
             _PENGATUR_INTI.append(None)
     return _PENGATUR_INTI[0]
 
@@ -449,7 +458,11 @@ def pasang_kamera(app: FastAPI, toko: Toko, data_dir: Path, buat_engine: Callabl
         registri.lepas(sekolah_id)
         if sesi_aktif.get((sekolah_id, sesi.kamera[0])) is sesi:
             del sesi_aktif[(sekolah_id, sesi.kamera[0])]
-        threading.Thread(target=sesi.tutup, name="tutup-sesi", daemon=True).start()
+
+        def tutup() -> None:
+            sesi.tutup()
+            CADANGAN_POSE.segarkan()
+        threading.Thread(target=tutup, name="tutup-sesi", daemon=True).start()
 
     def catat_kata(sekolah_id: int, kamera_kunci: str, nama: str, notice: str, note: str = "", jenis: str = "kata_kasar") -> None:
         """Kata kasar -> Riwayat (jalan di thread pool; tidak pernah melempar galat). Satu entri per kamera tiap 30 detik, supaya

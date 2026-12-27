@@ -20,8 +20,8 @@ services:
       SAHABAT_FONNTE_TOKEN: ${SAHABAT_FONNTE_TOKEN:-}          # dari berkas .env di samping compose (tidak masuk git); kosong = WhatsApp mati
       # AI penentu: tiap penyedia aktif bila kuncinya diisi; dicoba berurutan (SAHABAT_AI_URUTAN), pindah otomatis bila galat
       SAHABAT_AI_KEY: ${SAHABAT_AI_KEY:-}                      # SumoPod; kosong = penyedia ini mati
-      SAHABAT_AI_MODEL: ${SAHABAT_AI_MODEL:-}                  # kosong = bawaan (claude-haiku-5-5)
-      SAHABAT_AI_MODEL_KUAT: ${SAHABAT_AI_MODEL_KUAT:-}        # model konfirmasi di SumoPod; kosong = sama dengan model biasa
+      SAHABAT_AI_MODEL: ${SAHABAT_AI_MODEL:-}                  # pindai berkala dan teks; kosong = bawaan (claude-haiku-5-5)
+      SAHABAT_AI_MODEL_KUAT: ${SAHABAT_AI_MODEL_KUAT:-}        # memeriksa alarm kekerasan dan konfirmasi pindai; kosong = gemini/gemini-3.5-flash
       SAHABAT_AI_MODEL_SUARA: ${SAHABAT_AI_MODEL_SUARA:-}      # model yang bisa mendengar; kosong = gemini/gemini-3.5-flash
       SAHABAT_AI_URL: ${SAHABAT_AI_URL:-}                      # kosong = https://ai.sumopod.com/v1
       SAHABAT_OPENAI_KEY: ${SAHABAT_OPENAI_KEY:-}              # OpenAI; kosong = penyedia ini mati
@@ -32,16 +32,19 @@ services:
       SAHABAT_QWEN_MODEL: ${SAHABAT_QWEN_MODEL:-}              # kosong = qwen-vl-plus
       SAHABAT_QWEN_MODEL_KUAT: ${SAHABAT_QWEN_MODEL_KUAT:-}    # kosong = qwen-vl-max
       SAHABAT_QWEN_MODEL_SUARA: ${SAHABAT_QWEN_MODEL_SUARA:-}    # kosong = Qwen tidak dipakai mendengar
+      SAHABAT_GROQ_KEY: ${SAHABAT_GROQ_KEY:-}                  # Groq, khusus pengenal ucapan; hanya dipakai bila baris di bawah diisi
+      SAHABAT_SUARA_GROQ: ${SAHABAT_SUARA_GROQ:-}              # kosong = mati; saring = hanya ucapan yang dicurigai dikirim; semua = setiap ucapan dikirim
       SAHABAT_AI_URUTAN: ${SAHABAT_AI_URUTAN:-}                # kosong = sumopod,openai,qwen
       SAHABAT_AI_DETAIL: ${SAHABAT_AI_DETAIL:-}                # kosong = low (gambar dinilai di resolusi rendah, lebih murah); auto = biarkan penyedia
       SAHABAT_AI_BATAS_SEKOLAH: ${SAHABAT_AI_BATAS_SEKOLAH:-}  # panggilan gambar per sekolah per hari; kosong/0 = tanpa batas
       SAHABAT_AI_BATAS_TOTAL: ${SAHABAT_AI_BATAS_TOTAL:-}      # panggilan gambar seluruh server per hari; kosong/0 = tanpa batas
       SAHABAT_AI_BATAS_KATA_SEKOLAH: ${SAHABAT_AI_BATAS_KATA_SEKOLAH:-}  # penilaian teks kata kasar per sekolah per hari; kosong/0 = tanpa batas
-      SAHABAT_CLOUD_FPS: ${SAHABAT_CLOUD_FPS:-15}                       # laju penilaian per kamera (5-30); turun sendiri bila server tidak sanggup. Konfirmasi alarm ikut diskalakan
-      SAHABAT_CLOUD_POSE_PROSES: ${SAHABAT_CLOUD_POSE_PROSES:-0}     # 1 = model pose tiap kamera di proses sendiri (jauh lebih cepat di VPS multi-inti; lihat cloud/pose_proses.py)
+      SAHABAT_CLOUD_FPS: ${SAHABAT_CLOUD_FPS:-10}                       # laju penilaian per kamera (5-30); turun sendiri bila server tidak sanggup. Lama konfirmasi alarm tetap
+      SAHABAT_CLOUD_POSE_PROSES: ${SAHABAT_CLOUD_POSE_PROSES:-1}     # 1 = model pose tiap kamera di proses sendiri (jauh lebih cepat di VPS multi-inti; lihat cloud/pose_proses.py); 0 = satu proses
+      SAHABAT_CLOUD_INTI_PER_KAMERA: ${SAHABAT_CLOUD_INTI_PER_KAMERA:-2}   # inti minimal tiap kelompok kamera; kamera yang lebih banyak berbagi kelompok
       SAHABAT_CLOUD_CPU: ${SAHABAT_CLOUD_CPU:-}                         # jumlah thread inferensi; kosong = otomatis dari kuota cpus kontainer
       SAHABAT_CLOUD_IMGSZ: ${SAHABAT_CLOUD_IMGSZ:-416}                 # ukuran masukan model pose: 320 lebih cepat (kurang teliti pada orang jauh), 416 bawaan, 480 lebih teliti
-      SAHABAT_CLOUD_MAKS_KAMERA: ${SAHABAT_CLOUD_MAKS_KAMERA:-16}          # kamera yang dinilai serentak, seluruh server (ukur dengan make uji-beban)
+      SAHABAT_CLOUD_MAKS_KAMERA: ${SAHABAT_CLOUD_MAKS_KAMERA:-6}           # kamera yang dinilai serentak, seluruh server (ukur dengan make uji-beban)
       SAHABAT_CLOUD_MAKS_PER_SEKOLAH: ${SAHABAT_CLOUD_MAKS_PER_SEKOLAH:-6}  # per akun (browser, HP, kamera USB tambahan, dan CCTV penghubung)
       SAHABAT_CLOUD_MAKS_SUARA: ${SAHABAT_CLOUD_MAKS_SUARA:-4}              # pendengar kata kasar dari mikrofon browser, seluruh server
       SAHABAT_CLOUD_MAKS_SUARA_SEKOLAH: ${SAHABAT_CLOUD_MAKS_SUARA_SEKOLAH:-2}  # per sekolah (satu per perangkat atau tab yang menyalakan kamera)
@@ -61,9 +64,9 @@ services:
     tmpfs: [/tmp]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-    pids_limit: 256
-    mem_limit: ${SAHABAT_MEM:-10g}
-    cpus: ${SAHABAT_CPUS:-6.0}
+    pids_limit: 1024                       # termasuk utas: tiap kamera punya proses pose sendiri
+    mem_limit: ${SAHABAT_MEM:-14g}
+    cpus: ${SAHABAT_CPUS:-7.0}
 
   # Dasbor RuView (server RuView resmi). Hanya dijalankan bila diminta: make up-ruview. Tidak ada port yang dipublikasikan: kontainer cloud
   # mengirim paket papan lewat jaringan Docker, dan Caddy (aturan di cloud/DEPLOY.md) memberi akses ke dasbor setelah kata sandi.

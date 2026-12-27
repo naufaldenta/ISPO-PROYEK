@@ -1,37 +1,35 @@
-"""Laju penilaian cloud: bisa diatur (SAHABAT_CLOUD_FPS), konfirmasi alarm ikut diskalakan supaya durasinya tetap, dan jumlah thread inferensi
+"""Laju penilaian cloud: bisa diatur (SAHABAT_CLOUD_FPS), lama konfirmasi alarm tetap pada laju berapa pun, dan jumlah thread inferensi
 mengikuti kuota CPU kontainer (kuota Docker tidak membatasi jumlah inti yang dilihat OpenVINO)."""
 import math
 import os
 
+import numpy as np
 import pytest
 
 from cloud import cpu
-from cloud.sesi_kamera import MIN_ANTAR_S, config_laju, fps_cloud
+from cloud.sesi_kamera import MIN_ANTAR_S, PembatasLaju, config_laju, fps_cloud
 from sahabat.config import Config
 
 
-@pytest.mark.parametrize("env, harapan", [({}, 15.0), ({"SAHABAT_CLOUD_FPS": "20"}, 20.0), ({"SAHABAT_CLOUD_FPS": "10"}, 10.0),
+@pytest.mark.parametrize("env, harapan", [({}, 10.0), ({"SAHABAT_CLOUD_FPS": "20"}, 20.0), ({"SAHABAT_CLOUD_FPS": "10"}, 10.0),
                                           ({"SAHABAT_CLOUD_FPS": "2"}, 5.0), ({"SAHABAT_CLOUD_FPS": "999"}, 30.0),
-                                          ({"SAHABAT_CLOUD_FPS": "abc"}, 15.0), ({"SAHABAT_CLOUD_FPS": ""}, 15.0)])
+                                          ({"SAHABAT_CLOUD_FPS": "abc"}, 10.0), ({"SAHABAT_CLOUD_FPS": ""}, 10.0)])
 def test_laju_dari_env_dibatasi_dan_kembali_ke_bawaan_bila_salah(env, harapan):
     assert fps_cloud(env) == harapan
 
 
 def test_frame_yang_lebih_rapat_dari_laju_dilewati():
-    assert MIN_ANTAR_S == pytest.approx(0.8 / fps_cloud(os.environ))
+    assert MIN_ANTAR_S == pytest.approx(0.5 / fps_cloud(os.environ))
 
 
-def test_konfirmasi_alarm_diskalakan_supaya_durasinya_tetap():
+def test_konfirmasi_alarm_dihitung_dalam_detik_pada_semua_laju():
     dasar = Config()
-    assert config_laju(dasar, 10.0) == dasar                                      # 10 Hz: tidak ada yang berubah
-    c = config_laju(dasar, 15.0)
-    assert c.rate_hz == 15.0
-    assert (c.confirm_k, c.confirm_n) == (9, 15) and (c.fall_confirm_k, c.fall_confirm_n) == (5, 8)
-    for k0, n0, k1, n1 in ((dasar.confirm_k, dasar.confirm_n, c.confirm_k, c.confirm_n),
-                           (dasar.fall_confirm_k, dasar.fall_confirm_n, c.fall_confirm_k, c.fall_confirm_n)):
-        assert n1 / 15.0 == pytest.approx(n0 / 10.0, abs=0.04)                    # lamanya jendela (detik) hampir sama
-        assert k1 / n1 >= k0 / n0 - 1e-9                                          # tidak lebih longgar dari aslinya
-    assert c.history_s == dasar.history_s and c.fall_window_s == dasar.fall_window_s     # yang berbasis detik tidak disentuh
+    assert not dasar.konfirmasi_detik                                             # aplikasi lokal tidak berubah
+    for fps in (5.0, 10.0, 15.0):
+        c = config_laju(dasar, fps)
+        assert c.rate_hz == fps and c.konfirmasi_detik
+        assert (c.confirm_k, c.confirm_n, c.fall_confirm_k, c.fall_confirm_n) == (6, 10, 3, 5)
+        assert c.history_s == dasar.history_s and c.fall_window_s == dasar.fall_window_s
 
 
 def test_kuota_cpu_cgroup_v2_dan_v1():
@@ -66,3 +64,25 @@ def test_batasi_hanya_mengecilkan_afinitas_dan_mengisi_env(monkeypatch):
     assert env2["OMP_NUM_THREADS"] == "2"                                         # pilihan admin yang sudah ada tidak ditimpa
     dipasang.clear()
     assert cpu.batasi({}, baca=lambda p: None) == 16 and "inti" not in dipasang    # tanpa kuota: tidak menyentuh afinitas
+
+
+def _dinilai(waktu, fps=10.0):
+    p = PembatasLaju(fps)
+    return [t for t in waktu if p.boleh(t)]
+
+
+def test_kamera_10_per_detik_yang_datangnya_tidak_rata_tetap_dinilai_semua():
+    acak = np.random.default_rng(0)
+    waktu = [i * 0.1 + float(g) for i, g in enumerate(acak.uniform(-0.02, 0.02, 600))]                  # jarak 0,06 sampai 0,14 detik
+    assert len(_dinilai(waktu)) >= 0.97 * len(waktu)
+
+
+@pytest.mark.parametrize("kirim", [12, 15, 30, 200])
+def test_kiriman_yang_lebih_cepat_dinilai_10_per_detik_bukan_separuhnya(kirim):
+    dinilai = _dinilai([i / kirim for i in range(kirim * 20)])
+    assert 9.3 * 20 <= len(dinilai) <= 10 * 20 + 1
+    assert min(b - a for a, b in zip(dinilai, dinilai[1:])) >= 0.05 - 1e-9
+
+
+def test_jeda_panjang_tidak_menabung_jatah():
+    assert _dinilai([0.0, 60.0, 60.01, 60.02, 60.03]) == [0.0, 60.0]

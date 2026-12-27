@@ -2,7 +2,7 @@
 
     python -m cloud.uji_beban [--maks 4] [--detik 20] [--imgsz 416] [--target 5]
 
-Tiap kamera adalah satu proses yang dipasangkan ke sekelompok inti (Linux: sched_setaffinity), memakai model pose yang sama
+Tiap kamera adalah satu proses yang dipasangkan ke sekelompok inti seperti di server (cloud/pose_proses.py), memakai model pose yang sama
 dengan aplikasi, dan mengolah frame terus-menerus. Dilaporkan laju inferensi per kamera dan perkiraan laju seluruh putaran
 (`autotune.pipeline_fps`, sudah termasuk penilaian jatuh dan kekerasan). Jumlah kamera yang "muat" = terbanyak yang SEMUA
 kameranya masih mencapai --target penilaian per detik.
@@ -60,6 +60,8 @@ def _kerja(inti: list[int], imgsz: int, detik: float, awal, antre) -> None:
 
     if hasattr(os, "sched_setaffinity"):
         os.sched_setaffinity(0, set(inti))
+    for nama in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
+        os.environ[nama] = str(len(inti))
     from sahabat.pose import YoloPose
     pose = YoloPose(imgsz)
     frame = (np.random.default_rng(0).random((480, 640, 3)) * 255).astype(np.uint8)
@@ -77,7 +79,9 @@ def _kerja(inti: list[int], imgsz: int, detik: float, awal, antre) -> None:
 def jalankan(n: int, inti: list[int], imgsz: int, detik: float) -> list[float]:
     ctx = mp.get_context("spawn")
     awal, antre = ctx.Event(), ctx.Queue()
-    procs = [ctx.Process(target=_kerja, args=(c, imgsz, detik, awal, antre)) for c in bagi_inti(inti, n)]
+    from .pose_proses import pengatur_dari_env       # pembagian inti yang sama dengan server
+    pengatur = pengatur_dari_env(inti)
+    procs = [ctx.Process(target=_kerja, args=(pengatur.ambil()[1], imgsz, detik, awal, antre)) for _ in range(n)]
     for p in procs:
         p.start()
     for _ in procs:                                  # semua proses memuat model dan memanas dulu, lalu mulai bersamaan
