@@ -8,6 +8,7 @@ from math import ceil
 from typing import Literal
 
 from .config import Config
+from .konfirmasi import LAJU_ACUAN, SuaraKonfirmasi
 from .gestures import GestureHit
 from .types import ViewMode
 from .violence import PairScore
@@ -37,6 +38,8 @@ class AlarmManager:
         self._pending: list[Event] = []
         self._windows: dict[tuple[int, int], deque[bool]] = {}
         self._timed: dict[tuple[int, int], deque[tuple[float, bool]]] = {}   # konfirmasi berbasis waktu
+        self._suara: dict[tuple[int, int], SuaraKonfirmasi] = {}             # k dari n dalam detik (cfg.konfirmasi_detik)
+        self._t_tick: float | None = None
         self._last_seen: dict[tuple[int, int], float] = {}
         self._cooldown_until: dict[tuple[int, int], float] = {}
         self._evidence: dict[tuple[int, int], deque[tuple[float, bool]]] = {}
@@ -58,6 +61,8 @@ class AlarmManager:
         """Kamera berubah: ID/konfirmasi lama tidak berlaku, tetapi alarm belum diperiksa tetap terkunci."""
         self._windows.clear()
         self._timed.clear()
+        self._suara.clear()
+        self._t_tick = None
         self._last_seen.clear()
         self._cooldown_until.clear()
         self._evidence.clear()
@@ -69,6 +74,8 @@ class AlarmManager:
              exiting: set[int] | None = None) -> list[Event]:
         """Kejadian baru pada panggilan ini."""
         cfg = self.cfg
+        selang = 1.0 / LAJU_ACUAN if self._t_tick is None else t - self._t_tick
+        self._t_tick = t
         new = [Event("fall", t, (i,), modes.get(i, "none"), (fall_sources or {}).get(i, "model"))
                for i in fall_ids]
 
@@ -81,6 +88,7 @@ class AlarmManager:
                 self._evidence.pop(ids, None)
                 self._windows.pop(ids, None)
                 self._timed.pop(ids, None)
+                self._suara.pop(ids, None)
 
         for hit in hits:
             add(hit.ids, hit.kind)
@@ -92,6 +100,7 @@ class AlarmManager:
             if t < self._cooldown_until.get(ps.ids, float("-inf")):
                 window.clear()
                 self._timed.pop(ps.ids, None)
+                self._suara.pop(ps.ids, None)
                 continue
             present = seen is None or all(i in seen for i in ps.ids)
             high = ps.prob >= cfg.violence_threshold and present
@@ -99,10 +108,10 @@ class AlarmManager:
             if ps.ids not in latched and seen is not None and present:
                 evidence = self._evidence.get(ps.ids)
                 if evidence is None and high:
-                    evidence = self._evidence[ps.ids] = deque(maxlen=cfg.confirm_n)
+                    evidence = self._evidence[ps.ids] = deque(maxlen=None if cfg.konfirmasi_detik else cfg.confirm_n)
                 if evidence is not None:
                     evidence.append((t, high))
-            if self._confirmed(ps.ids, t, high, window):
+            if self._confirmed(ps.ids, t, high, window, selang):
                 add(ps.ids, "model")
 
         for ids, votes in list(self._evidence.items()):
@@ -125,6 +134,7 @@ class AlarmManager:
             if t - self._last_seen.get(ids, t) > FORGET_S:
                 del self._windows[ids]
                 self._timed.pop(ids, None)
+                self._suara.pop(ids, None)
                 self._last_seen.pop(ids, None)
         for ids in [k for k, until in self._cooldown_until.items() if t >= until]:
             del self._cooldown_until[ids]
@@ -173,15 +183,20 @@ class AlarmManager:
         self.confirm_window_s = window_s
         self._windows.clear()
         self._timed.clear()
+        self._suara.clear()
 
-    def _confirmed(self, ids, t: float, high: bool, window: deque[bool]) -> bool:
+    def _confirmed(self, ids, t: float, high: bool, window: deque[bool], selang: float) -> bool:
         """k-dari-n seperti biasa; bila confirm_window_s diisi, bagian penilaian tinggi dalam selang waktu itu.
 
         Berbasis waktu supaya syaratnya tetap sekitar satu detik gerak walau komputer hanya sanggup 5 penilaian per detik.
         """
         cfg = self.cfg
         if self.confirm_window_s is None:
-            return sum(window) >= cfg.confirm_k
+            if not cfg.konfirmasi_detik:
+                return sum(window) >= cfg.confirm_k
+            suara = self._suara.setdefault(ids, SuaraKonfirmasi(cfg.confirm_k, cfg.confirm_n, True))
+            suara.tambah(t, selang, high)
+            return suara.cukup()
         votes = self._timed.setdefault(ids, deque())
         votes.append((t, high))
         while t - votes[0][0] > self.confirm_window_s:
@@ -198,6 +213,7 @@ class AlarmManager:
                 self._cooldown_until[e.ids] = t + self.cfg.pair_cooldown_s
                 self._windows.pop(e.ids, None)
                 self._timed.pop(e.ids, None)
+                self._suara.pop(e.ids, None)
                 self._evidence.pop(e.ids, None)
         self._pending = []
         return True

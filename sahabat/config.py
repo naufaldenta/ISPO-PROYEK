@@ -98,6 +98,9 @@ class Config:
     confirm_window_s: float | None = None
     confirm_frac: float = 0.6
     confirm_min_hits: int = 3
+    # True: "k dari n" jatuh dan kekerasan dihitung sebagai lamanya dalam detik (konfirmasi.py), sehingga alarm tidak terlambat saat laju
+    # penilaian turun. Pada 10 per detik sama dengan k dari n. Dipakai server; tidak berlaku bila confirm_window_s diisi.
+    konfirmasi_detik: bool = False
     pair_cooldown_s: float = 5.0
     rule_limb_speed: float = 2.0
     rule_limb_dist: float = 0.6

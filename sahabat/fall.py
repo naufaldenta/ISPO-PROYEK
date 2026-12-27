@@ -7,13 +7,13 @@ atau hanya bahu yang tersisa).
 """
 from __future__ import annotations
 
-from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
 
 from .config import Config
+from .konfirmasi import LAJU_ACUAN, SuaraKonfirmasi
 from .history import EPS, Track, _mid, raw_mode
 from .person_features import PERSON_FEATURE_NAMES, person_features
 from .types import ANKLES, HIPS, NOSE, SHOULDERS, WRISTS, Sample
@@ -96,7 +96,8 @@ class FallDetector:
         self._support_threshold = (cfg.fall_rule_model_threshold
                                    if cfg.fall_rule_model_threshold is not None else
                                    getattr(self._model, "fall_rule_support_threshold_", 0.0))
-        self._flags: dict[int, deque[bool]] = {}        # model: tanda jatuh per putaran, per orang
+        self._flags: dict[int, SuaraKonfirmasi] = {}    # model: tanda jatuh per putaran, per orang
+        self._t_tick: float | None = None
         self._rule_support: dict[int, float] = {}       # peluang dari fitur lengkap pada putaran ini
         self._flag_t: dict[int, float] = {}             # kapan orang itu terakhir dinilai model
         # Yang sudah memicu: nomor -> tinggi pinggul (piksel) yang harus dicapai lagi sebelum boleh memicu ulang.
@@ -197,6 +198,8 @@ class FallDetector:
     def _model_tick(self, t: float, tracks: dict[int, Track]) -> list[int]:
         cfg = self.cfg
         self._rule_support = {}
+        selang = 1.0 / LAJU_ACUAN if self._t_tick is None else t - self._t_tick
+        self._t_tick = t
         ids, feats = [], []
         for track_id, track in tracks.items():
             if track.mode == "full" and track.samples and t - track.samples[-1].t <= EPS:
@@ -209,7 +212,8 @@ class FallDetector:
             self._rule_support = dict(zip(ids, map(float, probs), strict=True))
             for track_id, p, features in zip(ids, probs, feats):
                 positive = p >= cfg.fall_model_threshold and self._can_fall(track_id, t, features[_SINCE_DROP])
-                self._flags.setdefault(track_id, deque(maxlen=cfg.fall_confirm_n)).append(bool(positive))
+                flags = self._flags.setdefault(track_id, SuaraKonfirmasi(cfg.fall_confirm_k, cfg.fall_confirm_n, cfg.konfirmasi_detik))
+                flags.tambah(t, selang, positive)
                 self._flag_t[track_id] = t
 
         scored = dict(zip(ids, feats))
@@ -221,9 +225,9 @@ class FallDetector:
                 detected_now = track is not None and t - track.last_seen <= EPS
                 lost_for = t - self._flag_t[track_id]
                 if detected_now:
-                    flags.append(False)                  # terlihat tetapi tak terukur: bukan tanda jatuh
-                elif flags and flags[-1] and lost_for <= LOST_GRACE_S + EPS:
-                    flags.append(True)                   # tergeletak lalu sama sekali tak terdeteksi: masih dihitung jatuh
+                    flags.tambah(t, selang, False)       # terlihat tetapi tak terukur: bukan tanda jatuh
+                elif flags.terakhir and lost_for <= LOST_GRACE_S + EPS:
+                    flags.tambah(t, selang, True)        # tergeletak lalu sama sekali tak terdeteksi: masih dihitung jatuh
                 elif lost_for > LOST_GRACE_S + EPS and track is None:
                     del self._flags[track_id], self._flag_t[track_id]
                     self._model_fired.pop(track_id, None)
@@ -233,8 +237,8 @@ class FallDetector:
                 # Boleh memicu lagi hanya setelah orangnya bangun: pinggul naik kembali setidaknya separuh jatuhnya.
                 if hip_y is not None and hip_y <= self._model_fired[track_id]:
                     del self._model_fired[track_id]
-                    flags.clear()
-            elif sum(flags) >= cfg.fall_confirm_k:
+                    flags.kosongkan()
+            elif flags.cukup():
                 drop_px = 0.0
                 if track_id in scored and track is not None:
                     drop = float(scored[track_id][_HIP_DROP])
