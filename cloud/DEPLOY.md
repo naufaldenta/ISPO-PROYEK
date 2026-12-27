@@ -27,8 +27,8 @@ make log               # tunggu sampai tidak ada galat, lalu buka situsnya
 - Kunci dan token diisi di berkas `.env` di samping `docker-compose.yml` (tidak masuk git): `SAHABAT_FONNTE_TOKEN` (WhatsApp),
   `SAHABAT_AI_KEY` (SumoPod) dan/atau `SAHABAT_OPENAI_KEY` / `SAHABAT_QWEN_KEY` (AI), serta
   `SAHABAT_CLOUD_URL_PUBLIK=https://ispo.osaosi.id` (tautan di pesan WhatsApp). Kosong = fitur itu mati; layanan tetap jalan.
-- Tenaga: bawaan layanan memakai paling banyak 6 CPU dan 10 GB RAM (cocok untuk VPS 8 CPU / 16 GB; sisanya untuk Caddy dan
-  proyek lain). Ubah dengan `SAHABAT_CPUS` dan `SAHABAT_MEM` di `.env`.
+- Tenaga: bawaan layanan memakai paling banyak 7 CPU dan 14 GB RAM (untuk VPS 8 CPU / 24 GB; sisanya untuk Caddy dan proyek lain).
+  Di VPS dengan RAM 16 GB isi `SAHABAT_MEM=10g`. Ubah dengan `SAHABAT_CPUS` dan `SAHABAT_MEM` di `.env`.
 - Superadmin pertama (sekali saja): `make buat-superadmin EMAIL=... NAMA="Pusat Sahabat Sekolah"`.
 
 ## Jalur cepat dengan Docker (disarankan)
@@ -83,7 +83,7 @@ Pola di VPS itu: tiap proyek punya jaringan Docker sendiri dan kontainer `caddy`
 4. Record DNS A `ispo.osaosi.id` harus sudah mengarah ke IP VPS; Caddy mengurus sertifikatnya sendiri.
 - `SAHABAT_TARGET=ringan make up` hanya menjalankan akun/pairing/kejadian (gambar kecil); bawaannya `penuh` (dengan kamera).
 - Kontainer berjalan sebagai pengguna biasa, sistem berkas baca-saja, dan dibatasi 3 CPU dan 4 GB RAM (ubah lewat
-  `SAHABAT_CPUS` dan `SAHABAT_MEM`, bawaan 6 CPU dan 10 GB) supaya layanan lain di VPS tidak terganggu.
+  `SAHABAT_CPUS` dan `SAHABAT_MEM`, bawaan 7 CPU dan 14 GB, untuk VPS 8 CPU/24 GB) supaya layanan lain di VPS tidak terganggu.
 - **Belum diuji:** gambar Docker belum pernah saya bangun (mesin Docker tidak berjalan saat ini); hanya sintaks compose yang
   sudah divalidasi. Bila `make up` gagal di tengah pembangunan, kirim pesan galatnya.
 
@@ -207,24 +207,32 @@ dan diunduh CSV), Akun sekolah (ubah nama, nonaktifkan, hapus dengan mengetik na
   (zona, posisi) tetap hanya bisa diubah oleh admin akun pemilik kamera. Mengeluarkan akun dari grup langsung memutus tampilan gabungannya.
 - **Banyak kamera dalam satu akun:** buka situs di beberapa HP/laptop dengan akun yang sama (tiap perangkat satu kamera), atau di laptop
   dengan kamera internal + USB buka **Kamera → Kamera tambahan di perangkat ini**. CCTV tetap lewat penghubung.
-- Batas kamera yang dinilai serentak: `SAHABAT_CLOUD_MAKS_KAMERA` (bawaan 16, seluruh server) dan `SAHABAT_CLOUD_MAKS_PER_SEKOLAH`
+- Batas kamera yang dinilai serentak: `SAHABAT_CLOUD_MAKS_KAMERA` (bawaan 6, seluruh server) dan `SAHABAT_CLOUD_MAKS_PER_SEKOLAH`
   (bawaan 6, per akun) di `.env`. Setelah VPS dipasang, ukur dengan `make uji-beban`: alat itu menunjukkan berapa kamera yang masih
   mencapai target (bawaan 5 penilaian per detik tiap kamera); isi batas sesuai hasilnya, atau tambah CPU. `make uji-beban MAKS=12`
   mencoba sampai 12 kamera.
-- **Laju penilaian per kamera (FPS):** `SAHABAT_CLOUD_FPS` (bawaan 15, boleh 5-30). Browser mengikuti angka yang diumumkan server saat sambung, dan
-  konfirmasi alarm (jatuh 3 dari 5, kekerasan 6 dari 10, dilatih pada 10 Hz) ikut diskalakan supaya lamanya tetap sama. Angka ini hanya BATAS ATAS:
+- **Laju penilaian per kamera (FPS):** `SAHABAT_CLOUD_FPS` (bawaan 10, sama dengan laju saat model dilatih; boleh 5-30). Browser mengikuti angka yang diumumkan server
+  saat sambung. Konfirmasi alarm (jatuh 3 dari 5, kekerasan 6 dari 10 pada 10 per detik) dihitung dalam detik, jadi lamanya tetap sama walau server hanya
+  sanggup 5 per detik. Di bawah 5 per detik kekerasan tetap banyak terlewat karena gerakannya sendiri tidak terekam. Penghubung CCTV mengirim 15 per detik dari bawaannya; kelebihannya dibuang server, jadi
+  isi `SAHABAT_PENGHUBUNG_FPS=10` di komputer sekolah untuk menghemat unggahan. Angka ini hanya BATAS ATAS:
   kapasitas server dibagi semua kamera yang menyala, jadi kalau FPS di layar (chip FPS) lebih rendah dari ini, servernya sudah penuh. Cek dulu angka
   "proses server / jeda jaringan" di chip: proses besar (mis. di atas 80 ms) = CPU server kewalahan. Cara menambah laju, berurutan dari yang termurah:
   (1) `make uji-beban` untuk tahu kapasitas sebenarnya; (2) kurangi kamera yang menyala serentak (`SAHABAT_CLOUD_MAKS_KAMERA`); (3)
   tambah `SAHABAT_CPUS`. Ukuran masukan model (`SAHABAT_CLOUD_IMGSZ`) sengaja dibiarkan 416: menurunkannya membuat orang yang jauh kurang terdeteksi.
 - **Thread inferensi:** kuota `cpus` Docker tidak membatasi jumlah inti yang dilihat OpenVINO, sehingga thread saling menunggu dan laju anjlok.
   Saat menyala, server membaca kuota cgroup dan membatasi thread sebanyak itu (log: `[cpu] thread inferensi: N`). `SAHABAT_CLOUD_CPU=<n>` memaksa angkanya.
-- **Pose per kamera di proses sendiri (`SAHABAT_CLOUD_POSE_PROSES=1`, bawaan mati):** uji beban VPS 8 vCPU menunjukkan semua model dalam SATU proses hanya
+- **Pose per kamera di proses sendiri (`SAHABAT_CLOUD_POSE_PROSES=1`, menyala di docker-compose.yml):** uji beban VPS 8 vCPU menunjukkan semua model dalam SATU proses hanya
   15-21 penilaian/detik total, sedangkan satu proses per kamera 43-63 (OpenVINO berbagi satu kolam thread dalam proses). Dengan saklar ini tiap sesi kamera
   memakai proses pekerja sendiri yang dipasangkan ke kelompok inti miliknya (`cloud/pose_proses.py`); memori naik sekitar 0,5-1 GB per kamera dan kamera baru
-  butuh waktu memuat model (model cadangan disiapkan lebih dulu). Cara memakainya: ubah `.env`, `docker compose up -d cloud`, lalu bandingkan angka chip FPS
-  sebelum dan sesudah. Kembali ke perilaku lama cukup dengan menghapus baris itu. Ukur bersih dengan `docker compose stop cloud` lalu `make uji-beban`
-  (mode `proses` = gambaran target saklar ini; mode `satu-proses` = perilaku bawaan).
+  butuh waktu memuat model (model cadangan disiapkan lebih dulu). Tiap kelompok minimal `SAHABAT_CLOUD_INTI_PER_KAMERA` inti (bawaan 2): 7 CPU menjadi 3
+  kelompok, dan kamera ke-4 dan seterusnya berbagi kelompok yang paling lega. Untuk 1 atau 2 kamera saja, isi `SAHABAT_CLOUD_MAKS_KAMERA=2` supaya tiap
+  kamera mendapat inti lebih banyak. Kembali ke satu proses: `SAHABAT_CLOUD_POSE_PROSES=0`, lalu `docker compose up -d cloud`.
+- **Sesudah memasang versi ini di VPS (wajib, ±5 menit):** (1) `.env` lama yang masih berisi `SAHABAT_CLOUD_FPS`, `SAHABAT_CLOUD_POSE_PROSES`,
+  `SAHABAT_CLOUD_MAKS_KAMERA`, `SAHABAT_CPUS`, atau `SAHABAT_MEM` mengalahkan bawaan baru: hapus barisnya atau samakan.
+  Kosongkan juga `SAHABAT_AI_BATAS_SEKOLAH=30` dan `SAHABAT_AI_BATAS_TOTAL=100` dari contoh lama: pemindaian berkala dan pemeriksaan alarm memakai
+  batas yang sama, sehingga 30 panggilan bisa habis dalam ±2 menit saat ramai dan sesudahnya AI tidak memeriksa apa pun sampai besok. (2) `docker compose stop cloud`, lalu
+  bandingkan `make uji-beban MAKS=6` dengan `make uji-beban MAKS=6 MODE=satu-proses`. (3) Isi `SAHABAT_CLOUD_MAKS_KAMERA` dengan jumlah kamera yang masih
+  mencapai 7 per detik. (4) `docker compose up -d cloud`, nyalakan semua kamera, dan pastikan chip FPS tidak turun di bawah 5.
 
 ## 8. Mengaktifkan kamera lewat browser (opsional, butuh paket penuh)
 Fitur ini menjalankan YOLO di server, jadi butuh lingkungan Python penuh (torch CPU, OpenVINO, ultralytics), bukan yang ringan.
@@ -246,7 +254,7 @@ Lalu di `/etc/systemd/system/sahabat-cloud.service` ganti `ExecStart` ke `/opt/s
 dan tambahkan:
 ```
 Environment=SAHABAT_CLOUD_PEMROSES=1
-Environment=SAHABAT_CLOUD_MAKS_KAMERA=16
+Environment=SAHABAT_CLOUD_MAKS_KAMERA=6
 Environment=SAHABAT_CLOUD_MAKS_PER_SEKOLAH=6
 Environment=YOLO_CONFIG_DIR=/var/lib/sahabat-cloud/ultralytics
 ```
@@ -271,6 +279,13 @@ putus) dan `kata-kasar.txt`. Tombol **Kata kasar** di halaman membuka mikrofon p
   Matikan fiturnya dengan menghapus `SAHABAT_CLOUD_SUARA=1`.
 - Beberapa detik pertama setelah tombol dinyalakan (status "memuat") suara belum dikenali; tunggu tulisan **HIDUP**.
 - Akurasi Whisper base terbatas untuk logat daerah dan ucapan pendek; terbaik dengan pembicara dekat mikrofon.
+- **Pengenal kedua di Groq (opsional, bawaan mati).** Isi `SAHABAT_GROQ_KEY` dan `SAHABAT_SUARA_GROQ` di `.env`:
+  `saring` mengirim hanya ucapan yang dicurigai Whisper base, `semua` mengirim setiap ucapan. Suara hanya dikirim bila admin sekolah
+  menyalakan AI, dan bila Groq gagal atau lebih dari 6 detik, hasil Whisper di server yang dipakai (dua kali gagal beruntun: Groq diistirahatkan 1 menit).
+  Hasil ukur pada 281 potongan percakapan biasa: 0 peringatan keliru, sedangkan Whisper base memberi 16 dari 71 potongan. **Tetapi umpatan
+  sungguhan banyak yang terlewat, jadi biarkan mati:** diuji 27 Desember 2026 pada 42 umpatan (satu pembicara, jarak ±0,5 m dan ±3 m), Whisper base
+  memberi peringatan pada 20, `saring` tinggal 4, dan `semua` 5. Persetujuan orang tua di halaman admin hanya menyebut potongan suara
+  pendek saat ada pemicu: cukup untuk `saring`, tetapi `semua` perlu teks persetujuan yang lebih luas sebelum dinyalakan. Biaya ±$0,04 per jam suara, paling sedikit dihitung 10 detik per ucapan.
 - CPU: tiap ucapan memakai ±1–2 detik satu inti. Jangan menyalakan banyak pendengar di VPS yang juga memproses kamera.
 
 ## Notifikasi WhatsApp (Fonnte)
@@ -299,11 +314,14 @@ Mati sampai dua hal terpenuhi: minimal satu kunci penyedia ada di server, dan ad
      dibatalkan bila AI yakin ≥0,8 itu bukan kekerasan. Selain itu kamera dipindai tiap ±3 dtk saat ada ≥2 orang yang bergerak (dan segera
      bila skor model kita mulai naik); AI bisa membunyikan alarm kekerasan atau jatuh yang terlewat model kita (sumber "AI" di Riwayat).
    - **AI hanya memeriksa alarm model kita:** tanpa pindai. **Model kita memutuskan, AI mencatat:** perilaku lama.
-- **Bertingkat:** model murah menilai dulu; jawaban mencurigakan atau ragu dikonfirmasi model kuat, sebisa mungkin di penyedia lain.
+- **Alarm model kita** langsung ditanyakan ke model kuat (`SAHABAT_AI_MODEL_KUAT`) dengan 10 gambar rapat; layar menulis "GERAKAN MENCURIGAKAN: SEDANG
+  DIPERIKSA" selama menunggu. Diuji pada satu rekaman sendiri (17 November 2026), belum pada rekaman sekolah.
+- **Pindai berkala bertingkat:** model murah menilai dulu; jawaban mencurigakan atau ragu dikonfirmasi model kuat, sebisa mungkin di penyedia lain.
 - **Pindah otomatis:** penyedia yang galat langsung diganti penyedia berikutnya; tiga galat beruntun mengistirahatkan penyedia itu 2 menit.
   Semua penyedia gagal: alarm model kita tetap berbunyi seperti biasa (bila ragu, bunyikan).
-- Yang dikirim: 4–6 gambar per penilaian, **kepala dipikselkan** dulu, resolusi rendah (`SAHABAT_AI_DETAIL=low`); gambar yang kepalanya tak bisa
-  dipastikan atau tanpa orang terdeteksi tidak dikirim. Tubuh dan pakaian tetap terlihat, jadi persetujuan orang tua tetap wajib.
+- Yang dikirim: 10 gambar per alarm atau pindai (4 untuk kerumunan), **kepala dipikselkan** dulu, resolusi rendah (`SAHABAT_AI_DETAIL=low`); gambar yang kepalanya tak
+  bisa dipastikan (termasuk orang yang mendadak tertutup orang lain) atau tanpa orang terdeteksi tidak dikirim. Wajah yang terlewat model kerangka dicari
+  lagi dengan berkas YuNet di `SAHABAT_WAJAH_DIR`; tanpa berkas itu langkah ini dilewati. Orang yang sangat kecil atau buram tetap bisa lolos. Tubuh dan pakaian tetap terlihat, jadi persetujuan orang tua tetap wajib.
 - **Bahan latih:** tiap jawaban AI disimpan di tabel `penilaian_ai` dan `data/latih_ai/<akun>/<tanggal>.jsonl.gz` (kerangka tubuh ±3 dtk, skor
   model kita, label AI; tanpa gambar). Panel superadmin menampilkan kecocokan model kita dengan AI, kejadian yang terlewat model kita, dan alarm
   keliru model kita. Model baru dari bahan ini hanya dipasang bila lolos gerbang (tidak boleh turun di tolok ukur lama).
@@ -337,7 +355,16 @@ Mati sampai dua hal terpenuhi: minimal satu kunci penyedia ada di server, dan ad
   3. Bunyi keras mendadak (>=15 dB di atas kebisingan ruangan) -> 2 detik kemudian AI mendengar 5 detik terakhir (+ gambar). Tertawa dan sorak
      dijawab "bukan".
   4. Percakapan biasa: tiap 15 detik teks 30 detik terakhir dibaca model murah (ejekan, ancaman, pengucilan); yang dicurigai dikonfirmasi
-     dengan mendengar suaranya.
+     dengan mendengar suaranya. Ucapan yang berciri bullying (`cloud/isyarat_kalimat.py`, daftar lokal tanpa biaya) dibaca saat itu juga, paling
+     sering tiap 5 detik, dan suara yang dikirim selalu memuat ucapan itu. Daftar ini tidak pernah membunyikan peringatan sendiri.
+     Diukur 27 Desember 2026 pada 78 kalimat karangan (38 bullying tanpa kata kasar, 40 obrolan biasa), teks saja: Haiku mencurigai 31 dari 38 dan
+     keliru 1 dari 40; cadangan `gpt-4.1-mini` 31 dari 38 tetapi keliru 10 dari 40, jadi jangan jadikan OpenAI penyedia pertama untuk teks.
+     Belum diukur pada bullying sungguhan di sekolah.
+     **Kata kasar, Whisper lalu Gemini mendengar** (diukur 27 Desember 2026; 42 umpatan dan 22 kalimat biasa, satu pembicara, ±0,5 m dan ±3 m):
+     kalimat biasa yang salah dituduh turun dari 5 ke 1, umpatan yang diumumkan 20 menjadi 16. Tanpa AI, peringatan kata kasar jauh lebih
+     sering keliru, jadi nyalakan AI untuk sekolah yang memakai fitur ini. Umpatan yang tidak tertangkap Whisper tidak pernah sampai ke Gemini:
+     bila setiap ucapan didengar Gemini hasilnya 28 dari 42 dengan 4 dari 22 keliru, ±$0,0006 per ucapan, dan perlu persetujuan orang tua
+     yang lebih luas. Letakkan mikrofon sedekat mungkin dengan siswa.
   Pemicu 2-4 hanya pada mode AI "penuh". Hasil: pita peringatan di halaman, Riwayat (jenis `kata_kasar` atau `suara_darurat`), dan WhatsApp.
   Bila AI mendengar minta tolong/jeritan DAN melihat kekerasan atau orang jatuh di kamera itu, alarm kamera ikut berbunyi (sumber "ai").
   Yang dikirim ke AI: potongan suara asli (paling lama 10 detik), teks pengenal, dan gambar berkepala terpikselkan. Yang disimpan sebagai
