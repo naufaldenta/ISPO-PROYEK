@@ -1,4 +1,7 @@
 """Lapisan data cloud: akun, sesi, pairing seperti TV, kejadian idempoten, dan isolasi antar sekolah."""
+import sqlite3
+import threading
+
 import pytest
 
 from cloud.store import PAIRING_S, SESI_S, CloudError, Toko, cek_sandi, hash_sandi
@@ -180,3 +183,18 @@ def test_school_settings_validate_types_and_ranges(toko):
     assert toko.sekolah(sid)["retensi_hari"] == 90
     with pytest.raises(CloudError):
         toko.sekolah(999)
+
+
+def test_closing_waits_for_a_write_that_is_still_running(tmp_path):
+    """Sesi kamera menulis dari thread lain. Menutup basis data di tengah tulisan itu mematikan seluruh program (access violation)."""
+    toko = Toko(tmp_path / "cloud.db")
+    penutup = threading.Thread(target=toko.tutup)
+    with toko._lock:                                                           # penulis sedang bekerja
+        penutup.start()
+        penutup.join(0.3)
+        assert penutup.is_alive()                                              # menunggu, tidak menutup di tengah jalan
+        assert toko._db.execute("SELECT 1").fetchone()[0] == 1
+    penutup.join(5)
+    assert not penutup.is_alive()
+    with pytest.raises(sqlite3.ProgrammingError):                              # tulisan yang terlambat: galat biasa, bukan program mati
+        toko.catat_mode(1, "0", "Kelas", "mati", "sesi_selesai")

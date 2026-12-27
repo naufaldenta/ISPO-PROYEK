@@ -218,7 +218,8 @@ class Toko:
                 self._db.execute("DELETE FROM mode_kamera WHERE waktu < ?", (self._now() - 30 * 86400,))
 
     def tutup(self) -> None:
-        self._db.close()
+        with self._lock:                                     # thread kamera mungkin masih menulis
+            self._db.close()
 
     # ---- akun ----
     def daftar_sekolah(self, nama_sekolah, email, sandi) -> dict:
