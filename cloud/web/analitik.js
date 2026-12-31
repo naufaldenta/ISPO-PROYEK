@@ -15,9 +15,9 @@
     sekolah_wa_tes: "Tes WhatsApp", pengguna_tambah: "Tambah pengguna", pengguna_ubah: "Ubah pengguna", pengguna_sandi: "Ganti sandi pengguna",
     pengguna_hapus: "Hapus pengguna", akun_buat: "Buat akun", akun_ubah: "Ubah akun", akun_hapus: "Hapus akun", akun_sandi: "Ganti sandi akun",
     akun_grup: "Atur grup akun", akun_pemeriksa: "Atur mode pemeriksa", grup_buat: "Buat grup", grup_hapus: "Hapus grup", wajah_tambah: "Tambah data wajah",
-    wajah_hapus: "Hapus data wajah", model_latih: "Latih model", model_pasang: "Pasang model", model_kembali: "Kembalikan model", log_ekspor: "Ekspor log",
+    wajah_hapus: "Hapus data wajah", model_latih: "Latih model", model_pasang: "Pasang model", model_kembali: "Kembalikan model", log_ekspor: "Ekspor log", riwayat_hapus: "Hapus riwayat",
   };
-  const BAHAYA = new Set(["masuk_gagal", "masuk_ditolak", "akun_hapus", "pengguna_hapus", "wajah_hapus", "perangkat_cabut", "grup_hapus"]);
+  const BAHAYA = new Set(["masuk_gagal", "masuk_ditolak", "akun_hapus", "pengguna_hapus", "wajah_hapus", "perangkat_cabut", "grup_hapus", "riwayat_hapus"]);
   const RENTANG = [["hari_ini", "Hari ini"], ["7h", "7 hari"], ["30h", "30 hari"], ["90h", "90 hari"]];
   const ZONA = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Jakarta"; } catch (e) { return "Asia/Jakarta"; } })();
   const angka = (n) => new Intl.NumberFormat("id-ID").format(n || 0);

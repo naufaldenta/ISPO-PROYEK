@@ -1,5 +1,5 @@
 // Panel superadmin: menu samping (dibuka-tutup dengan tombol hamburger) berisi Ringkasan (analitik), Aktivitas (log), Akun sekolah, Pengguna,
-// Grup, Pemeriksa, Belajar otomatis, dan Data wajah. Superadmin bisa semuanya; hak ini hanya bisa diberikan dari baris perintah di server.
+// Grup, Pemeriksa, Belajar otomatis, Data wajah, dan Hapus riwayat. Superadmin bisa semuanya; hak ini hanya bisa diberikan dari baris perintah di server.
 // Tombolnya hanya muncul untuk superadmin; server tetap memeriksa hak di setiap permintaan. Semua teks dari server lewat textContent.
 (() => {
   "use strict";
@@ -9,7 +9,7 @@
   const MODE = [["penuh", "Pemeriksa memutuskan dan memindai saat ramai"], ["ragu", "Pemeriksa hanya memeriksa alarm model kita"],
                 ["catat", "Model kita memutuskan, pemeriksa mencatat"]];
   const BAGIAN = [["ringkasan", "Ringkasan"], ["aktivitas", "Aktivitas"], ["akun", "Akun sekolah"], ["pengguna", "Pengguna"], ["grup", "Grup"],
-                  ["pemeriksa", "Pemeriksa"], ["belajar", "Belajar otomatis"], ["wajah", "Data wajah"]];
+                  ["pemeriksa", "Pemeriksa"], ["belajar", "Belajar otomatis"], ["wajah", "Data wajah"], ["riwayat", "Hapus riwayat"]];
   const KUNCI_NAV = "sahabat_super_nav";
   const layarKecil = window.matchMedia("(max-width: 900px)");
   let bagian = "ringkasan", ringkasan = null, aktivitas = null, pengelola = null;
@@ -87,6 +87,7 @@
     if (id === "aktivitas" && aktivitas) aktivitas.tampil();
     if (id === "pengguna" && pengelola) pengelola.muat();
     if (id === "belajar") muatBelajar();
+    if (id === "riwayat") { if (rentangDipilih) lihatRiwayat(); else satuJam(); }
     $("su-isi").scrollTop = 0;
   }
 
@@ -282,6 +283,10 @@
     for (const a of data.akun) s.append(new Option(a.nama + (a.grup ? ` (grup ${a.grup})` : ""), String(a.id)));
     if (lama && [...s.options].some((o) => o.value === lama)) s.value = lama;
     if (s.value && s.value !== String(akunWajah)) muatWajah();
+    const r = $("su-rw-akun"), lamaR = r.value;
+    r.textContent = "";
+    for (const a of data.akun) r.append(new Option(a.nama, String(a.id)));
+    if (lamaR && [...r.options].some((o) => o.value === lamaR)) r.value = lamaR;
   }
 
   function isiBerkas() {
@@ -364,6 +369,60 @@
     } finally { tombol.disabled = false; }
   }
 
+  // ---- hapus riwayat permanen ------------------------------------------------------------------------
+  const JENIS_RIWAYAT = { jatuh: "Jatuh", kekerasan: "Indikasi kekerasan", kata_kasar: "Kata kasar", suara_darurat: "Suara darurat", kerumunan: "Kerumunan", terlewat: "Kejadian terlewat" };
+  let nomorLihat = 0, rentangDipilih = false;                           // dibuka pertama kali: 1 jam terakhir, bukan semua waktu
+
+  // isian jam:menit waktu perangkat ini -> detik epoch; "Sampai" mencakup seluruh menit itu. Kosong = tanpa batas.
+  function rentangRiwayat() {
+    const detik = (id, tambah) => { const v = $(id).value; return v ? new Date(v).getTime() / 1000 + tambah : null; };
+    return { dari: detik("su-rw-dari", 0), sampai: detik("su-rw-sampai", 59.999) };
+  }
+
+  function satuJam() { aturRentang(new Date(Date.now() - 3600e3)); }
+
+  function aturRentang(dari) {
+    rentangDipilih = true;
+    const dua = (n) => String(n).padStart(2, "0");
+    $("su-rw-dari").value = dari ? `${dari.getFullYear()}-${dua(dari.getMonth() + 1)}-${dua(dari.getDate())}T${dua(dari.getHours())}:${dua(dari.getMinutes())}` : "";
+    $("su-rw-sampai").value = "";
+    lihatRiwayat();
+  }
+
+  async function lihatRiwayat() {
+    const nomor = ++nomorLihat, akun = $("su-rw-akun").value, ul = $("su-rw-daftar"), tombol = $("su-rw-hapus");
+    tombol.disabled = true;
+    if (!akun) return;
+    const w = rentangRiwayat(), q = new URLSearchParams({ akun });
+    if (w.dari !== null) q.set("dari", w.dari);
+    if (w.sampai !== null) q.set("sampai", w.sampai);
+    const r = await api("/api/super/riwayat?" + q);
+    if (nomor !== nomorLihat) return;                                  // pilihan sudah diganti selagi menunggu
+    ul.textContent = "";
+    if (r.status !== 200 || !r.data.ok) { $("su-rw-ringkas").textContent = r.data.error || "Gagal memuat."; return; }
+    const d = r.data;
+    $("su-rw-ringkas").textContent = d.kejadian || d.penilaian
+      ? `Akan terhapus: ${d.kejadian} kejadian, ${d.klip} klip, ${d.suara} rekaman suara, ${d.penilaian} jawaban pemeriksa.` : "Tidak ada riwayat pada rentang ini.";
+    for (const k of d.daftar) {
+      const li = node("li", undefined, "pg-kartu");
+      li.append(node("div", JENIS_RIWAYAT[k.jenis] || k.jenis, "judul"), node("div", `${waktuLokal(k.waktu)} · ${k.kamera_nama || "Kamera"}`, "rinci"));
+      ul.append(li);
+    }
+    tombol.disabled = !(d.kejadian || d.penilaian);
+  }
+
+  async function hapusRiwayat() {
+    const id = Number($("su-rw-akun").value), a = data.akun.find((x) => x.id === id), w = rentangRiwayat();
+    if (!a) return;
+    const ketik = await UI.minta({ judul: "Hapus riwayat permanen?", teks: `${$("su-rw-ringkas").textContent} Tidak bisa dibatalkan. Ketik nama akun persis untuk melanjutkan.`,
+                                   label: "Nama akun", placeholder: a.nama, tombol: "Hapus permanen", bahaya: true });
+    if (ketik === null) return;
+    const r = await api("/api/super/riwayat/hapus", { akun: id, dari: w.dari, sampai: w.sampai, konfirmasi: ketik });
+    const ok = r.status === 200 && r.data.ok;
+    pesan(ok ? `${r.data.dihapus.kejadian} kejadian dihapus permanen.` : (r.data.error || "Gagal menghapus."), !ok);
+    lihatRiwayat();
+  }
+
   // ---- buka dan tutup ----
   function buka() {
     pesan("");
@@ -396,5 +455,10 @@
   $("su-wj-akun").addEventListener("change", muatWajah);
   $("su-wj-jumlah").addEventListener("change", isiBerkas);
   $("su-wj-daftarkan").addEventListener("click", daftarkanWajah);
+  for (const id of ["su-rw-akun", "su-rw-dari", "su-rw-sampai"]) $(id).addEventListener("change", lihatRiwayat);
+  $("su-rw-jam").addEventListener("click", satuJam);
+  $("su-rw-hari").addEventListener("click", () => { const h = new Date(); h.setHours(0, 0, 0, 0); aturRentang(h); });
+  $("su-rw-semua").addEventListener("click", () => aturRentang(null));
+  $("su-rw-hapus").addEventListener("click", hapusRiwayat);
   isiBerkas();
 })();

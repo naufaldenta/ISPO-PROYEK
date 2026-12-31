@@ -50,6 +50,26 @@ class DataLatih:
                 f.write(json.dumps(baris, ensure_ascii=False, separators=(",", ":")) + "\n")
         return rid
 
+    def hapus(self, sekolah_id: int, dari: float, sampai: float) -> int:
+        """Membuang bahan latih satu akun pada [dari, sampai]; berkas harian yang jadi kosong dihapus. Mengembalikan jumlah barisnya."""
+        n = 0
+        with self._kunci:
+            for berkas in sorted((self.folder / str(int(sekolah_id))).glob("*.jsonl.gz")):
+                with gzip.open(berkas, "rt", encoding="utf-8") as f:
+                    semua = f.readlines()
+                sisa = [b for b in semua if not dari <= json.loads(b)["waktu"] <= sampai]
+                if len(sisa) == len(semua):
+                    continue
+                n += len(semua) - len(sisa)
+                if not sisa:
+                    berkas.unlink()
+                    continue
+                tmp = berkas.with_suffix(".tmp")
+                with gzip.open(tmp, "wt", encoding="utf-8") as f:
+                    f.writelines(sisa)
+                tmp.replace(berkas)
+        return n
+
     def jumlah_berkas(self) -> dict:
         """Ukuran bahan latih di disk (untuk panel superadmin)."""
         n, byte = 0, 0

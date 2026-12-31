@@ -392,7 +392,7 @@
     </div>
   </dialog>
 
-  <!-- Panel superadmin: menu samping (tombol hamburger) berisi ringkasan, aktivitas, akun, pengguna, grup, pemeriksa, belajar, wajah -->
+  <!-- Panel superadmin: menu samping (tombol hamburger) berisi ringkasan, aktivitas, akun, pengguna, grup, pemeriksa, belajar, wajah, hapus riwayat -->
   <dialog id="dlg-super" class="dlg-besar" aria-labelledby="dlg-super-judul">
     <div class="su-kepala">
       <button type="button" id="su-menu" class="ikon-menu" aria-label="Buka atau tutup menu" aria-controls="su-nav" aria-expanded="true"><span></span><span></span><span></span></button>
@@ -461,6 +461,19 @@
           <div class="baris" id="su-wj-berkas"></div>
           <label class="setuju"><input type="checkbox" id="su-wj-setuju"> Orang tua/wali siswa ini sudah menyetujui foto wajahnya dipakai untuk pengenalan wajah.</label>
           <div class="baris"><button id="su-wj-daftarkan" type="button" class="utama">Daftarkan wajah</button></div>
+        </section>
+
+        <section data-isi="riwayat" hidden>
+          <p class="catatan">Menghapus permanen rekaman dan semua data kejadian satu akun pada rentang waktu yang dipilih: catatan Riwayat, klip gambar, rekaman suara, jawaban pemeriksa, dan bahan latihnya. Tidak bisa dibatalkan. Log aktivitas tetap ada, dan cadangan basis data yang pernah dibuat di server tidak ikut terhapus.</p>
+          <div class="baris su-form">
+            <label>Akun <select id="su-rw-akun"></select></label>
+            <label>Dari <input id="su-rw-dari" type="datetime-local"></label>
+            <label>Sampai <input id="su-rw-sampai" type="datetime-local"></label>
+          </div>
+          <div class="baris"><button id="su-rw-jam" type="button">1 jam terakhir</button><button id="su-rw-hari" type="button">Hari ini</button><button id="su-rw-semua" type="button">Semua waktu</button></div>
+          <p id="su-rw-ringkas" class="rinci" role="status"></p>
+          <div class="baris"><button id="su-rw-hapus" type="button" class="bahaya" disabled>Hapus permanen</button></div>
+          <ul id="su-rw-daftar" class="pg-daftar"></ul>
         </section>
       </div>
     </div>

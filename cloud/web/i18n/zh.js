@@ -707,7 +707,21 @@
 "Balik gambar kamera kiri-kanan": "左右翻转摄像头画面",
 "Kamera, mikrofon & suara": "摄像头、麦克风和声音",
 "Pilih kamera / mikrofon": "选择摄像头 / 麦克风",
-"Pilih kamera dan mikrofon bawaan atau USB sesuai namanya. Setelah memasang perangkat baru, tekan Cari ulang.": "按名称选择内置或 USB 摄像头和麦克风。接入新设备后，请按“重新搜索”。"
+"Pilih kamera dan mikrofon bawaan atau USB sesuai namanya. Setelah memasang perangkat baru, tekan Cari ulang.": "按名称选择内置或 USB 摄像头和麦克风。接入新设备后，请按“重新搜索”。",
+"Hapus riwayat": "删除历史记录",
+"Dari": "从",
+"Sampai": "至",
+"1 jam terakhir": "最近 1 小时",
+"Kejadian terlewat": "漏报事件",
+"Gagal memuat.": "加载失败。",
+"Menghapus permanen rekaman dan semua data kejadian satu akun pada rentang waktu yang dipilih: catatan Riwayat, klip gambar, rekaman suara, jawaban pemeriksa, dan bahan latihnya. Tidak bisa dibatalkan. Log aktivitas tetap ada, dan cadangan basis data yang pernah dibuat di server tidak ikut terhapus.": "永久删除一个账户在所选时间范围内的录像和所有事件数据：历史记录、图像片段、录音、检查器的回答及其训练材料。此操作无法撤销。活动日志会保留，之前在服务器上制作的数据库备份不会被删除。",
+"Tidak ada riwayat pada rentang ini.": "此范围内没有历史记录。",
+"Hapus riwayat permanen?": "永久删除历史记录？",
+"Rentang waktu tidak valid.": "时间范围无效。",
+"Waktu mulai harus sebelum waktu selesai.": "开始时间必须早于结束时间。",
+"Riwayat hanya ada di server pemroses kamera.": "历史记录仅存在于摄像头处理服务器上。",
+"Matikan dulu semua kamera akun ini, supaya tidak ada rekaman baru yang masuk selama penghapusan.": "请先关闭此账户的所有摄像头，以免删除期间有新的录像进入。",
+"Sebagian berkas gagal dihapus. Coba lagi; yang belum terhapus masih tampil di daftar.": "部分文件删除失败。请重试；尚未删除的仍显示在列表中。"
 },
 "pola": [
 [
@@ -997,6 +1011,18 @@
 [
 "^(\\d+ jam \\d+ menit|\\d+ menit|\\d+ detik) \\((\\d+)%\\)$",
 "$1（$2%）"
+],
+[
+"^Akan terhapus: (\\d+) kejadian, (\\d+) klip, (\\d+) rekaman suara, (\\d+) jawaban pemeriksa\\.$",
+"将删除：$1 个事件、$2 个片段、$3 段录音、$4 条检查器回答。"
+],
+[
+"^(Akan terhapus: .+\\.) Tidak bisa dibatalkan\\. Ketik nama akun persis untuk melanjutkan\\.$",
+"$1 此操作无法撤销。请输入完全一致的账户名称以继续。"
+],
+[
+"^(\\d+) kejadian dihapus permanen\\.$",
+"已永久删除 $1 个事件。"
 ]
 ]
 };

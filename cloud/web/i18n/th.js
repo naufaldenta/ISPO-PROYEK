@@ -707,7 +707,21 @@
 "Balik gambar kamera kiri-kanan": "พลิกภาพกล้องซ้าย-ขวา",
 "Kamera, mikrofon & suara": "กล้อง ไมโครโฟน และเสียง",
 "Pilih kamera / mikrofon": "เลือกกล้อง / ไมโครโฟน",
-"Pilih kamera dan mikrofon bawaan atau USB sesuai namanya. Setelah memasang perangkat baru, tekan Cari ulang.": "เลือกกล้องและไมโครโฟนในตัวหรือ USB ตามชื่อ หลังเสียบอุปกรณ์ใหม่ ให้กด “ค้นหาอีกครั้ง”"
+"Pilih kamera dan mikrofon bawaan atau USB sesuai namanya. Setelah memasang perangkat baru, tekan Cari ulang.": "เลือกกล้องและไมโครโฟนในตัวหรือ USB ตามชื่อ หลังเสียบอุปกรณ์ใหม่ ให้กด “ค้นหาอีกครั้ง”",
+"Hapus riwayat": "ลบประวัติ",
+"Dari": "ตั้งแต่",
+"Sampai": "ถึง",
+"1 jam terakhir": "1 ชั่วโมงล่าสุด",
+"Kejadian terlewat": "เหตุการณ์ที่พลาด",
+"Gagal memuat.": "โหลดไม่สำเร็จ",
+"Menghapus permanen rekaman dan semua data kejadian satu akun pada rentang waktu yang dipilih: catatan Riwayat, klip gambar, rekaman suara, jawaban pemeriksa, dan bahan latihnya. Tidak bisa dibatalkan. Log aktivitas tetap ada, dan cadangan basis data yang pernah dibuat di server tidak ikut terhapus.": "ลบบันทึกและข้อมูลเหตุการณ์ทั้งหมดของหนึ่งบัญชีในช่วงเวลาที่เลือกอย่างถาวร: รายการประวัติ คลิปภาพ เสียงที่บันทึก คำตอบของตัวตรวจสอบ และข้อมูลฝึก ไม่สามารถย้อนกลับได้ บันทึกกิจกรรมจะยังอยู่ และข้อมูลสำรองของฐานข้อมูลที่เคยทำไว้บนเซิร์ฟเวอร์จะไม่ถูกลบ",
+"Tidak ada riwayat pada rentang ini.": "ไม่มีประวัติในช่วงนี้",
+"Hapus riwayat permanen?": "ลบประวัติถาวรหรือไม่",
+"Rentang waktu tidak valid.": "ช่วงเวลาไม่ถูกต้อง",
+"Waktu mulai harus sebelum waktu selesai.": "เวลาเริ่มต้องอยู่ก่อนเวลาสิ้นสุด",
+"Riwayat hanya ada di server pemroses kamera.": "ประวัติมีเฉพาะบนเซิร์ฟเวอร์ประมวลผลกล้อง",
+"Matikan dulu semua kamera akun ini, supaya tidak ada rekaman baru yang masuk selama penghapusan.": "ปิดกล้องทั้งหมดของบัญชีนี้ก่อน เพื่อไม่ให้มีบันทึกใหม่เข้ามาระหว่างการลบ",
+"Sebagian berkas gagal dihapus. Coba lagi; yang belum terhapus masih tampil di daftar.": "ลบไฟล์บางส่วนไม่สำเร็จ ลองอีกครั้ง รายการที่ยังไม่ถูกลบจะยังแสดงอยู่"
 },
 "pola": [
 [
@@ -997,6 +1011,18 @@
 [
 "^(\\d+ jam \\d+ menit|\\d+ menit|\\d+ detik) \\((\\d+)%\\)$",
 "$1 ($2%)"
+],
+[
+"^Akan terhapus: (\\d+) kejadian, (\\d+) klip, (\\d+) rekaman suara, (\\d+) jawaban pemeriksa\\.$",
+"จะถูกลบ: เหตุการณ์ $1 รายการ คลิป $2 รายการ เสียง $3 รายการ คำตอบของตัวตรวจสอบ $4 รายการ"
+],
+[
+"^(Akan terhapus: .+\\.) Tidak bisa dibatalkan\\. Ketik nama akun persis untuk melanjutkan\\.$",
+"$1 ไม่สามารถย้อนกลับได้ พิมพ์ชื่อบัญชีให้ตรงเพื่อดำเนินการต่อ"
+],
+[
+"^(\\d+) kejadian dihapus permanen\\.$",
+"ลบเหตุการณ์ $1 รายการอย่างถาวรแล้ว"
 ]
 ]
 };

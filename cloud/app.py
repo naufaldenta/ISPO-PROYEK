@@ -24,6 +24,7 @@ from fastapi.responses import JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
 
 from .aktivitas import selisih_zona
+from .hapus_riwayat import HapusRiwayat, rentang
 from .store import PAIRING_S, SESI_S, CloudError, Toko, zona_sah
 
 MAKS_ISI_BYTE = 64 * 1024
@@ -897,6 +898,59 @@ def create_app(toko: Toko, kode_daftar: str | None = None, percaya_proxy: bool =
             return float(teks) if teks not in (None, "") else None
         except ValueError:
             return None
+
+    # ---- hapus riwayat permanen (semua jejak kejadian satu akun pada satu rentang waktu; lihat cloud/hapus_riwayat.py) ----
+    def penghapus() -> HapusRiwayat | None:
+        reg = getattr(app.state, "registri", None)
+        return None if reg is None else HapusRiwayat(toko, reg, getattr(app.state.ai_cloud, "data_latih", None))
+
+    @app.get("/api/super/riwayat")
+    async def super_riwayat(request: Request, akun: int, dari: str = "", sampai: str = ""):
+        """Yang tersimpan (dan akan terhapus) pada rentang itu: jumlah dan daftar kejadian, tanpa gambar atau suara."""
+        p, galat = superadmin_dari(request)
+        if galat:
+            return galat
+        ph = penghapus()
+        if ph is None:
+            return _err("Riwayat hanya ada di server pemroses kamera.", 404)
+        if not toko.nama_akun(akun):
+            return _err("Akun tidak ditemukan.", 404)
+        try:
+            a, b = rentang(_waktu(dari), _waktu(sampai))
+        except CloudError as exc:
+            return _err(str(exc))
+        return {"ok": True, **await run_in_threadpool(ph.lihat, akun, a, b)}
+
+    @app.post("/api/super/riwayat/hapus")
+    async def super_riwayat_hapus(request: Request):
+        """{akun, dari?, sampai?, konfirmasi: nama akun}: hapus permanen. Tidak bisa dibatalkan."""
+        p, galat = superadmin_dari(request)
+        if galat:
+            return galat
+        body = await isi(request)
+        ph = penghapus()
+        if ph is None:
+            return _err("Riwayat hanya ada di server pemroses kamera.", 404)
+        akun = body.get("akun")
+        nama = toko.nama_akun(akun) if isinstance(akun, int) and not isinstance(akun, bool) else ""
+        if not nama:
+            return _err("Akun tidak ditemukan.", 404)
+        if body.get("konfirmasi") != nama:
+            return _err("Ketik nama akun persis untuk mengonfirmasi penghapusan.")
+        try:
+            a, b = rentang(body.get("dari"), body.get("sampai"))
+        except CloudError as exc:
+            return _err(str(exc))
+        hub = getattr(app.state, "hub", None)
+        if hub is not None and b > toko._now() - 60 and hub.snapshot(akun):
+            return _err("Matikan dulu semua kamera akun ini, supaya tidak ada rekaman baru yang masuk selama penghapusan.", 409)
+        try:
+            hasil = await run_in_threadpool(ph.hapus, akun, a, b)
+        except (OSError, ValueError):
+            return _err("Sebagian berkas gagal dihapus. Coba lagi; yang belum terhapus masih tampil di daftar.", 500)
+        catat(request, p, "riwayat_hapus", f"{nama} (akun {akun}): {hasil['kejadian']} kejadian, {hasil['klip']} klip, {hasil['suara']} suara, "
+                                           f"{hasil['penilaian']} penilaian")
+        return {"ok": True, "dihapus": hasil}
 
     @app.get("/api/super/log")
     async def super_log(request: Request, limit: int = 50, offset: int = 0, akun: int | None = None, aksi: str = "", q: str = "",

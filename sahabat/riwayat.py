@@ -335,6 +335,39 @@ class Riwayat:
                     except OSError:
                         pass
 
+    def dalam_rentang(self, dari: float, sampai: float) -> list[dict]:
+        """Kejadian dengan waktu di [dari, sampai], terlama dulu: {id, waktu, jenis, kamera_nama, klip, suara}."""
+        if self.disabled:
+            return []
+        return [{"id": r.id, "waktu": r.waktu, "jenis": r.jenis, "kamera_nama": r.kamera_nama, "klip": self._clip_path(r.id).is_file(),
+                 "suara": (self.folder / "suara" / f"{r.id}.wav").is_file()} for r in self._read_all() if dari <= r.waktu <= sampai]
+
+    def hapus_rentang(self, dari: float, sampai: float) -> dict:
+        """Menghapus PERMANEN catatan, klip, dan suara kejadian di [dari, sampai]: {id, kejadian, klip, suara}. Klip yang masih
+        dikumpulkan dibuang, yang sedang ditulis ditunggu dulu. OSError bila ada berkas yang gagal dihapus; catatannya tetap ada."""
+        if self.disabled:
+            return {"id": [], "kejadian": 0, "klip": 0, "suara": 0}
+        with self._lock:
+            self._open = [c for c in self._open if not dari <= c.record.waktu <= sampai]
+            penulis = list(self._writers)
+        for w in penulis:
+            w.join(timeout=10.0)
+        with self._lock:
+            catatan = self._read_all()
+            kena = [r for r in catatan if dari <= r.waktu <= sampai]
+            klip = suara = 0
+            for r in kena:
+                for path in (self._clip_path(r.id), self._clip_path(r.id).with_suffix(".tmp")):
+                    klip += path.suffix == ".zip" and path.is_file()
+                    path.unlink(missing_ok=True)
+                for path in (self.folder / "suara").glob(f"*{r.id}.*"):
+                    if path.stem.lstrip(".") == r.id:
+                        suara += path.suffix == ".wav"
+                        path.unlink(missing_ok=True)
+            if kena:
+                self._rewrite([r for r in catatan if not dari <= r.waktu <= sampai], strict=True)
+        return {"id": [r.id for r in kena], "kejadian": len(kena), "klip": klip, "suara": suara}
+
     # ---- bagian dalam ---------------------------------------------------------------
 
     def _has_space(self) -> bool:

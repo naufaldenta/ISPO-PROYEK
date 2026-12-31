@@ -707,7 +707,21 @@
 "Balik gambar kamera kiri-kanan": "Flip the camera picture left-right",
 "Kamera, mikrofon & suara": "Camera, microphone & sound",
 "Pilih kamera / mikrofon": "Choose camera / microphone",
-"Pilih kamera dan mikrofon bawaan atau USB sesuai namanya. Setelah memasang perangkat baru, tekan Cari ulang.": "Choose the built-in or USB camera and microphone by name. After plugging in a new device, press Search again."
+"Pilih kamera dan mikrofon bawaan atau USB sesuai namanya. Setelah memasang perangkat baru, tekan Cari ulang.": "Choose the built-in or USB camera and microphone by name. After plugging in a new device, press Search again.",
+"Hapus riwayat": "Delete history",
+"Dari": "From",
+"Sampai": "To",
+"1 jam terakhir": "Last hour",
+"Kejadian terlewat": "Missed incident",
+"Gagal memuat.": "Failed to load.",
+"Menghapus permanen rekaman dan semua data kejadian satu akun pada rentang waktu yang dipilih: catatan Riwayat, klip gambar, rekaman suara, jawaban pemeriksa, dan bahan latihnya. Tidak bisa dibatalkan. Log aktivitas tetap ada, dan cadangan basis data yang pernah dibuat di server tidak ikut terhapus.": "Permanently deletes the recordings and all incident data of one account in the chosen time range: History entries, image clips, sound recordings, checker answers, and their training material. This cannot be undone. The activity log stays, and database backups made earlier on the server are not deleted.",
+"Tidak ada riwayat pada rentang ini.": "No history in this range.",
+"Hapus riwayat permanen?": "Delete history permanently?",
+"Rentang waktu tidak valid.": "The time range is not valid.",
+"Waktu mulai harus sebelum waktu selesai.": "The start time must be before the end time.",
+"Riwayat hanya ada di server pemroses kamera.": "History only exists on the camera processing server.",
+"Matikan dulu semua kamera akun ini, supaya tidak ada rekaman baru yang masuk selama penghapusan.": "Turn off all cameras of this account first, so no new recordings come in during deletion.",
+"Sebagian berkas gagal dihapus. Coba lagi; yang belum terhapus masih tampil di daftar.": "Some files could not be deleted. Try again; what is left is still shown in the list."
 },
 "pola": [
 [
@@ -997,6 +1011,18 @@
 [
 "^(\\d+ jam \\d+ menit|\\d+ menit|\\d+ detik) \\((\\d+)%\\)$",
 "$1 ($2%)"
+],
+[
+"^Akan terhapus: (\\d+) kejadian, (\\d+) klip, (\\d+) rekaman suara, (\\d+) jawaban pemeriksa\\.$",
+"Will be deleted: $1 incidents, $2 clips, $3 sound recordings, $4 checker answers."
+],
+[
+"^(Akan terhapus: .+\\.) Tidak bisa dibatalkan\\. Ketik nama akun persis untuk melanjutkan\\.$",
+"$1 This cannot be undone. Type the exact account name to continue."
+],
+[
+"^(\\d+) kejadian dihapus permanen\\.$",
+"$1 incidents deleted permanently."
 ]
 ]
 };
