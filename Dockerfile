@@ -78,6 +78,9 @@ ADD --chmod=644 --checksum=sha256:8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4
     https://github.com/opencv/opencv_zoo/raw/48b10fa505aeb51fbd127fc60a5c660040e823b7/models/face_detection_yunet/face_detection_yunet_2023mar.onnx /app/models/wajah/face_detection_yunet_2023mar.onnx
 ADD --chmod=644 --checksum=sha256:0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79 \
     https://github.com/opencv/opencv_zoo/raw/48b10fa505aeb51fbd127fc60a5c660040e823b7/models/face_recognition_sface/face_recognition_sface_2021dec.onnx /app/models/wajah/face_recognition_sface_2021dec.onnx
+# --chmod pada ADD ikut mengenai folder yang baru dibuat (644 = tidak bisa dibuka selain root): tanpa baris ini penyamaran wajah galat
+# dan AI tidak pernah memeriksa alarm kamera.
+RUN chmod 755 /app/models/wajah
 COPY kata-kasar*.txt ./
 COPY sahabat ./sahabat
 COPY penghubung ./penghubung
@@ -89,4 +92,7 @@ COPY models/yolo11n-pose_416_openvino_model ./models/yolo11n-pose_416_openvino_m
 COPY models/bekal ./models/bekal
 ENV SAHABAT_WHISPER_MODEL=$WHISPER_MODEL SAHABAT_CLOUD_PEMROSES=1 SAHABAT_CLOUD_MAKS_KAMERA=3 SAHABAT_CLOUD_MAKS_PER_SEKOLAH=2 SAHABAT_CLOUD_SUARA=1 SAHABAT_CLOUD_MAKS_SUARA=2
 USER sahabat
+# Diperiksa sebagai pengguna layanan: pembangunan gagal di sini bila ada model yang tidak bisa dibaca.
+RUN test -r /app/models/wajah/face_detection_yunet_2023mar.onnx && test -r /app/models/wajah/face_recognition_sface_2021dec.onnx \
+    && test -r /app/models/violence_model.joblib && test -r /app/models/fall_model.joblib
 CMD ["python", "-m", "cloud"]
