@@ -11,6 +11,8 @@ Tingkat:
 Untuk gambar yang dikirim ke luar dipakai `samarkan_sekitar`, yang lebih ketat dari `samarkan`:
 - kepala yang terlihat sampai 0,5 detik sebelum dan sesudahnya ikut dipikselkan di tempat itu;
 - orang yang menghilang di tengah gambar (tertutup orang lain) membuat gambarnya tidak dikirim, karena letak kepalanya tidak pasti;
+- orang yang kepala dan bahunya tidak terbaca (mis. terpotong tepi gambar) dipikselkan seluruh badannya; bila daerah itu menutupi orang
+  lain yang sedang dinilai, gambarnya tidak dikirim (AI tidak boleh membatalkan alarm karena adegannya tertutup);
 - wajah yang masih ditemukan pendeteksi wajah (orang yang terlewat model kerangka) ikut dipikselkan.
 
 Batasan jujur: orang yang tidak pernah terdeteksi model kerangka DAN wajahnya tidak ditemukan pendeteksi wajah (terlalu kecil,
@@ -37,6 +39,8 @@ SEKITAR_S = 0.5                      # kepala yang terlihat dalam selang ini iku
 SAMBUNG_S = 1.0                      # nomor orang berganti: nomor baru muncul paling lama sekian detik sesudah yang lama hilang
 TEPI = 0.06                          # kepala sedekat ini dari tepi kiri/kanan/bawah dianggap keluar gambar, bukan tertutup
 WAJAH_MARGIN = 0.35
+BADAN_ATAS, BADAN_SAMPING = 0.4, 0.25  # perluasan daerah orang tanpa kepala yang terbaca, sebagai pecahan tinggi dan sisi terpanjangnya
+TERTUTUP_MAKS = 0.2                  # bagian titik tubuh orang lain yang boleh ikut tertutup daerah itu
 SKOR_WAJAH = 0.5                     # lebih longgar daripada pengenalan wajah: di sini lebih baik terlalu banyak yang disamarkan
 SISI_WAJAH = 960                     # gambar kecil diperbesar dulu (seolah selebar ini) supaya wajah yang jauh ikut ditemukan
 BERKAS_WAJAH = "face_detection_yunet_2023mar.onnx"
@@ -144,6 +148,34 @@ def _kepala_luar(person: dict) -> tuple[float, float, float, float] | None:
     return (min(kotak[0], cx - 0.9 * r), min(kotak[1] - 0.5 * ukuran, bawah - 1.8 * r), max(kotak[2], cx + 0.9 * r), max(kotak[3], bawah))
 
 
+def _badan_tanpa_kepala(person: dict) -> tuple[float, float, float, float] | None:
+    """Daerah orang yang kepala dan bahunya tidak terbaca: semua titik perkiraan model (juga yang tidak yakin), diperluas terutama ke
+    atas. None bila titiknya tidak membentuk daerah."""
+    kp = np.asarray(person["kp"], dtype=np.float64).reshape(17, 2)
+    kp = kp[np.isfinite(kp).all(axis=1) & (kp != 0).any(axis=1)]
+    if len(kp) < 5:
+        return None
+    x0, y0, x1, y1 = _box(kp)
+    if max(x1 - x0, y1 - y0) < 8:
+        return None
+    sisi = BADAN_SAMPING * max(x1 - x0, y1 - y0)
+    return (x0 - sisi, y0 - max(BADAN_ATAS * (y1 - y0), sisi), x1 + sisi, y1 + sisi)
+
+
+def _tertutup(orang: list[dict], daerah: list) -> float:
+    """Bagian terbesar titik tubuh satu orang (yang kepalanya terbaca) yang jatuh di dalam `daerah`."""
+    paling = 0.0
+    for p in orang:
+        kp, conf = np.asarray(p["kp"], dtype=np.float64).reshape(17, 2), np.asarray(p["conf"], dtype=np.float64).reshape(17)
+        titik = kp[conf >= VISIBLE]
+        if len(titik):
+            kena = np.zeros(len(titik), dtype=bool)
+            for x0, y0, x1, y1 in daerah:
+                kena |= (titik[:, 0] >= x0) & (titik[:, 0] <= x1) & (titik[:, 1] >= y0) & (titik[:, 1] <= y1)
+            paling = max(paling, float(kena.mean()))
+    return paling
+
+
 def jejak_kepala(rekaman: list) -> dict:
     """nomor orang -> [(waktu, kotak kepala)] dari rekaman [(waktu, JPEG, overlay)]."""
     jejak: dict = {}
@@ -194,8 +226,18 @@ def samarkan_sekitar(rekaman: list, i: int, potong: Callable | None = None, jeja
     `potong(tinggi, lebar)` -> (y0, y1, x0, x1): hanya bagian itu yang dikembalikan."""
     t, jpeg, overlay = rekaman[i]
     orang = (overlay or {}).get("orang") or []
-    if not orang or jumlah_tak_tersamarkan(orang):            # tanpa orang terdeteksi, wajah bisa lolos: jangan kirim
+    terbaca = [p for p in orang if _kotak(p, "kepala") is not None]
+    if not terbaca:                                           # tanpa orang terdeteksi, wajah bisa lolos: jangan kirim
         return None
+    badan = [_badan_tanpa_kepala(p) for p in orang if _kotak(p, "kepala") is None]
+    if None in badan or (badan and _tertutup(terbaca, badan) > TERTUTUP_MAKS):
+        return None                                           # letaknya tidak diketahui, atau menutupnya ikut menutup adegannya
+    for t2, _, o in rekaman:                                  # terlihat sekejap sebelum/sesudahnya: ikut ditutup selama tidak menutup adegannya
+        if t2 != t and abs(t2 - t) <= SEKITAR_S:
+            for p in (o or {}).get("orang") or []:
+                kotak = _badan_tanpa_kepala(p) if _kotak(p, "kepala") is None else None
+                if kotak is not None and _tertutup(terbaca, badan + [kotak]) <= TERTUTUP_MAKS:
+                    badan.append(kotak)
     gambar = cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_COLOR)
     jejak = jejak_kepala(rekaman) if jejak is None else jejak
     if gambar is None or kepala_tidak_pasti(jejak, t, gambar.shape[1], gambar.shape[0]):
@@ -204,6 +246,8 @@ def samarkan_sekitar(rekaman: list, i: int, potong: Callable | None = None, jeja
         for t2, kotak in titik:
             if abs(t2 - t) <= SEKITAR_S:
                 pikselkan(gambar, kotak)
+    for kotak in badan:
+        pikselkan(gambar, kotak)
     skala = max(1.0, SISI_WAJAH / max(gambar.shape[:2]))
     if potong is not None:
         y0, y1, x0, x1 = potong(*gambar.shape[:2])

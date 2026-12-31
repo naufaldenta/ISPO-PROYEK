@@ -92,3 +92,35 @@ def test_a_half_hidden_head_is_covered_generously_above_the_shoulders():
     yakin = anonim._kepala_luar(p)
     ragu = anonim._kepala_luar({**p, "kp": [[x, y + 45] for x, y in p["kp"][:5]] + p["kp"][5:], "conf": [0.4] * 5 + [0.9] * 12})
     assert ragu[1] < 95 and ragu[0] <= yakin[0] and ragu[2] >= yakin[2] and ragu[3] >= 160      # titik wajah meleset ke dada, kepala asli tetap tertutup
+
+
+def tak_terbaca(i, x, y):
+    """Orang yang ditemukan, tetapi tidak satu pun titiknya yakin (mis. terpotong tepi gambar)."""
+    return {**orang(i, x, y), "conf": [0.1] * 17}
+
+
+def test_a_person_without_a_readable_head_is_covered_whole_instead_of_losing_the_picture():
+    hantu = tak_terbaca(3, 610, 200.0)
+    r = rekam(lambda t: [orang(1, 200), orang(2, 300), hantu])
+    out = siapkan_rapat(r, 0.0)
+    assert len(out) == N_RAPAT
+    i = len(r) // 2
+    asli, aman = buka(r[i][1]), anonim.samarkan_sekitar(r, i)
+    for daerah in ((slice(150, 440), slice(560, 640)),):                   # kepala sampai kaki, termasuk ruang di atas kepalanya
+        assert aman[daerah].std() < 0.25 * asli[daerah].std()
+    assert (aman[250:400, 180:330] == asli[250:400, 180:330]).mean() > 0.95     # badan dua orang yang dinilai tetap terlihat
+
+
+def test_a_picture_is_refused_when_covering_that_person_would_hide_the_others():
+    assert siapkan_rapat(rekam(lambda t: [orang(1, 200), orang(2, 300), tak_terbaca(3, 300, 130.0)]), 0.0) == []
+
+
+def test_a_person_with_no_usable_position_still_blocks_the_picture():
+    kosong = {"id": 3, "kp": [[0, 0]] * 17, "conf": [0.0] * 17}
+    assert siapkan_rapat(rekam(lambda t: [orang(1, 200), orang(2, 300), kosong]), 0.0) == []
+
+
+def test_a_headless_person_seen_for_a_moment_does_not_block_the_pictures_around_it():
+    def posisi(t):                                                         # muncul di satu gambar saja, tepat di atas dua orang yang dinilai
+        return [orang(1, 200), orang(2, 300)] + ([tak_terbaca(3, 300, 130.0)] if abs(t + 0.5) < 0.05 else [])
+    assert len(siapkan_rapat(rekam(posisi), 0.0)) >= N_RAPAT - 1
