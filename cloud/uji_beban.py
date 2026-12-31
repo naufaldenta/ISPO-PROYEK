@@ -137,6 +137,8 @@ def main(argv=None) -> int:
                         help="proses: satu proses per kamera dipasangkan ke inti (bawaan lama); satu-proses: semua kamera di satu proses seperti "
                              "server sungguhan; satu-proses-kelompok: sama, tetapi tiap kamera dibatasi ke kelompok intinya sendiri")
     args = parser.parse_args(argv)
+    from . import cpu
+    cpu.batasi()                                     # inti dibatasi kuota kontainer seperti di server; tanpa ini 7 CPU dibagi sebagai 8 inti
     inti = sorted(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else list(range(os.cpu_count() or 1))
     print(f"Inti tersedia: {len(inti)}; resolusi {args.imgsz}; target {args.target:g} penilaian/detik/kamera; mode {args.mode}", flush=True)
     hasil = []

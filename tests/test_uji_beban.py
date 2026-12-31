@@ -41,3 +41,17 @@ def test_largest_fit_stops_at_the_first_failure():
     hasil = [{"kamera": 1, "muat": True}, {"kamera": 2, "muat": True}, {"kamera": 3, "muat": False}, {"kamera": 4, "muat": True}]
     assert terbanyak_muat(hasil) == 2                      # 4 yang kebetulan lolos tidak dihitung setelah 3 gagal
     assert terbanyak_muat([{"kamera": 1, "muat": False}]) == 0 and terbanyak_muat([]) == 0
+
+
+def test_the_load_test_uses_the_same_cpu_quota_as_the_server(monkeypatch):
+    """VPS 28 Desember: kontainer 7 CPU di mesin 8 inti diuji sebagai 8 inti (4 kelompok), padahal server memakai 7 inti (3 kelompok)."""
+    import os
+
+    from cloud import cpu, uji_beban
+    afinitas = {"inti": set(range(8))}
+    monkeypatch.setattr(os, "sched_getaffinity", lambda _: afinitas["inti"], raising=False)
+    monkeypatch.setattr(cpu, "batasi", lambda *a, **k: afinitas.update(inti=set(range(7))) or 7)
+    dipakai = []
+    monkeypatch.setattr(uji_beban, "jalankan", lambda n, inti, imgsz, detik: dipakai.append(inti) or [50.0] * n)
+    assert uji_beban.main(["--maks", "2"]) == 0
+    assert dipakai == [list(range(7))] * 2
