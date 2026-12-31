@@ -49,6 +49,7 @@ PROMPT_PINDAI = (
     '"alasan": paling banyak 20 kata bahasa Indonesia berdasarkan gerakan yang terlihat}. '
     'Bila gambar kurang jelas atau Anda ragu, jawab "tidak_yakin".'
 )
+JEDA_LAPOR_S = 60.0
 KEJADIAN_PINDAI = ("kekerasan", "jatuh", "bukan", "tidak_yakin")
 
 PROMPT_KERUMUNAN = (
@@ -167,6 +168,7 @@ class Penentu(Verifikator):
                          batas_hari=10 ** 9, clock=clock, sleep=sleep, workers=workers)
         self._router, self._kuota, self._catat, self._detail = router, kuota, catat, detail
         self._alarm: queue.Queue[dict] = queue.Queue()
+        self._dilaporkan: dict[tuple[str, str], float] = {}
         self._pindai_jalan = False
         self._pindai_terakhir = float("-inf")
         self._diam_sampai = float("-inf")
@@ -205,10 +207,19 @@ class Penentu(Verifikator):
             jawaban = self._nilai(kamera, t_event, deadline)
         except Exception as exc:
             jawaban = ai_penilai.Jawaban("galat", galat=type(exc).__name__)
+        if jawaban.kejadian == "galat":
+            self._lapor("alarm kamera", jawaban.galat)
         with self._lock:
             self._menunggu = max(0, self._menunggu - 1)
             self._terakhir = (jawaban, self._clock())
         self._selesai.put(Hasil(key, jawaban, getattr(jawaban, "model_dipakai", "") or self.model))
+
+    def _lapor(self, bagian: str, galat: str) -> None:
+        """Satu baris log tiap jenis galat, paling sering sekali per JEDA_LAPOR_S. Tanpa ini AI bisa berhenti memeriksa tanpa ada yang tahu."""
+        now = self._clock()
+        if now - self._dilaporkan.get((bagian, galat), float("-inf")) >= JEDA_LAPOR_S:
+            self._dilaporkan[(bagian, galat)] = now
+            print(f"[ai] {bagian} tidak diperiksa: {galat or 'galat'}", flush=True)
 
     def _nilai(self, kamera: str, t_event: float, deadline: float) -> ai_penilai.Jawaban:
         while self._clock() < min(t_event + RAPAT_SESUDAH_S + TUNGGU_FRAME_S, deadline - 4.0):
@@ -338,8 +349,8 @@ class Penentu(Verifikator):
             with self._lock:
                 self._terakhir = (jawaban, self._clock())
             self._simpan(kamera, t, pemicu, "bukan", skor, jawaban, tingkat, rekaman)
-        except Exception:
-            pass                                          # pindai hanya tambahan: gagal berarti model kita tetap yang memutuskan
+        except Exception as exc:                          # pindai hanya tambahan: gagal berarti model kita tetap yang memutuskan
+            self._lapor("pindai", type(exc).__name__)
         finally:
             self._pindai_jalan = False
 

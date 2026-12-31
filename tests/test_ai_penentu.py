@@ -205,6 +205,22 @@ def test_our_models_alarm_is_held_and_judged_and_every_provider_down_means_it_so
     v.tutup()
 
 
+def test_a_failed_check_is_written_to_the_server_log_once_a_minute(sekolah, monkeypatch, capsys):
+    toko, riwayat, tmp_path = sekolah
+    p = penentu(toko, riwayat, Palsu({"u-sumo": {}, "u-oa": {}}), tmp_path)
+
+    def rusak(*a, **k):
+        raise PermissionError("model wajah tidak bisa dibaca")
+
+    monkeypatch.setattr("cloud.ai_penentu.siapkan_rapat", rusak)
+    for _ in range(2):
+        p._kerja(1, "", p._clock() - 5.0, p._clock() + 5.0)
+        p._kerja_pindai(p._clock() - 5.0, "", "pindai", 0.0)
+    out = capsys.readouterr().out
+    assert out.count("[ai] alarm kamera tidak diperiksa: PermissionError") == 1
+    assert out.count("[ai] pindai tidak diperiksa: PermissionError") == 1
+
+
 def test_our_alarm_goes_straight_to_the_strong_model_with_dense_frames(sekolah):
     toko, riwayat, tmp_path = sekolah
     palsu = Palsu({"u-sumo": {"kejadian": "bukan", "keyakinan": 0.92, "alasan": "tos"}, "u-oa": {"kejadian": "kekerasan"}})
